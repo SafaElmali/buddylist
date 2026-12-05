@@ -4951,3 +4951,65 @@ test('a tag of the manager from a worker’s conversation waits for it to be fre
   assert.deepEqual(steered, [], 'its answer is a round of its own, in the worker’s conversation');
   assert.equal(conversations.snapshot(managers.managerOf(worker).id).waitingNotes.length, 1);
 });
+
+// ---- Its messages reach a worker, as the user picked it on the manager's page --------------------------------------
+
+test('at its next step, picked or never picked, a message goes into the worker’s turn', async (t) => {
+  for (const settings of [{}, { delivery: 'next-step' }]) {
+    const { managers, manager, worker, session } = steeringWorker(t, settings);
+    assert.match(await managers.say(manager.id, worker.name, 'Also check the coupon totals'), STEERED);
+    assert.equal(session.steered.length, 1);
+    assert.equal(session.interrupts + session.hurried.length, 0);
+  }
+});
+
+test('at its next step, a worker whose service can’t take it into the turn reads it once its turn ends', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t, { delivery: 'next-step' });
+  session.refuses = true;
+  assert.match(
+    await managers.say(manager.id, worker.name, 'Also check the coupon totals'),
+    /waits until the worker is free/
+  );
+  assert.deepEqual(session.hurried, [], 'never stopped instead');
+  assert.equal(conversations.snapshot(worker.id).waitingNotes.length, 1);
+  await session.finish('The suite passes.');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/);
+});
+
+test('when its turn ends, a message waits in the tray, as before, though the worker’s service could take it in', async (t) => {
+  const { conversations, managers, manager, worker, session, managerLines } = steeringWorker(t, {
+    delivery: 'turn-end',
+  });
+  assert.match(
+    await managers.say(manager.id, worker.name, 'Also check the coupon totals'),
+    /waits until the worker is free/
+  );
+  assert.deepEqual(session.steered, []);
+  assert.deepEqual(session.hurried, []);
+  assert.equal(session.interrupts, 0);
+  assert.equal(conversations.snapshot(worker.id).waitingNotes.length, 1);
+  await session.finish('The suite passes.');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/, 'read once the worker is free');
+  session.work();
+  await session.finish('Coupon totals are right too.');
+  assert.equal(managerLines().at(-1), 'Claude (cart) answered: Coupon totals are right too.');
+});
+
+test('right away, every message stops what the worker is doing, as an urgent one does', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t, { delivery: 'right-away' });
+  const told = await managers.say(manager.id, worker.name, 'Also check the coupon totals');
+  assert.match(told, /requested through Send now/);
+  assert.deepEqual(session.steered, []);
+  const [id] = conversations.snapshot(worker.id).waitingNotes;
+  assert.deepEqual(session.hurried, [id], 'sent now: the turn going on stops for it');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/);
+});
+
+test('an urgent message stops the worker whatever is picked', async (t) => {
+  for (const delivery of ['next-step', 'turn-end']) {
+    const { conversations, managers, manager, worker, session } = steeringWorker(t, { delivery });
+    assert.match(await managers.say(manager.id, worker.name, 'Stop, do not push', true), /requested through Send now/);
+    assert.deepEqual(session.steered, [], delivery);
+    assert.deepEqual(session.hurried, conversations.snapshot(worker.id).waitingNotes, delivery);
+  }
+});

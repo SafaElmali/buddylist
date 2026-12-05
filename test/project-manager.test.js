@@ -1232,3 +1232,26 @@ test('a project manager’s message to a manager at work goes into its turn, and
   await app.round(reviewer.id, 'Tags first, then the cart.');
   assert.equal(app.lines(lead.id).at(-1), 'review manager answered: Tags first, then the cart.');
 });
+
+test('a project manager’s messages reach a manager as its own page says: when its turn ends, or right away', async (t) => {
+  for (const [delivery, says] of [
+    ['turn-end', /and it waits until the manager is free/],
+    ['right-away', /requested through Send now/],
+  ]) {
+    const app = shop(t);
+    const { reviewer, lead, projects, key } = app;
+    const others = projects.settings(key).managers;
+    projects.updateManagers(
+      key,
+      others.map((one) => (one.id === lead.id ? { ...one, delivery } : one))
+    );
+    await app.round(lead.id, 'Ready.');
+    await app.round(reviewer.id, 'Ready.');
+    const session = app.sessionOf(reviewer.id);
+    const steered = [];
+    session.steer = (message) => (steered.push(message), true);
+    session.emit({ type: 'state', state: 'working' });
+    assert.match(await app.tell('review manager', 'Look at the tags first.'), says, delivery);
+    assert.deepEqual(steered, [], `${delivery}: not into its turn`);
+  }
+});

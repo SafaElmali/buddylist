@@ -313,6 +313,17 @@ export class Managers {
    * @param {Contact | null | undefined} contact
    * @returns {ManagerSettings | null}
    */
+  /**
+   * How a message of a manager's, or a project manager's, reaches the one it is for where that one is at work, as its
+   * Its messages reach a worker (a manager) has it: an urgent message right away, whatever that says.
+   * @param {Contact} sender
+   * @param {boolean} urgent
+   * @returns {import('../shared/managers.js').Delivery}
+   */
+  #deliveryOf(sender, urgent) {
+    return urgent ? 'right-away' : (this.#settingsOf(sender)?.delivery ?? 'next-step');
+  }
+
   #settingsOf(contact) {
     if (!contact?.manages) return null;
     if (this.#managerOfKey(contact.manages)?.id === contact.id) return this.#first(contact.manages);
@@ -1156,9 +1167,10 @@ export class Managers {
   }
 
   /**
-   * A manager's message for one of its workers. Its window shows it at once, and its agent reads it at its next step
-   * where it is at work and its session can take it into the turn going on, else once it is free (see
-   * Conversations#steerNote). An urgent one stops that turn instead (see Conversations#hurryNote). A worker is sent as
+   * A manager's message for one of its workers. Its window shows it at once. Where the worker is at work, its agent
+   * reads it as the manager's Its messages reach a worker has it (see #deliveryOf): at its next step, where its session
+   * can take it into the turn going on (see Conversations#steerNote), else once it is free; once it is free; or at once,
+   * the turn stopped for it (see Conversations#hurryNote), as an urgent one always is. A worker is sent as
    * many as the agents of a conversation take turns on one message of the user's: past that, the user is the one to
    * hear of it, and may allow more (see allowMore).
    * @param {string} managerId
@@ -1192,6 +1204,7 @@ export class Managers {
     const stopped = Boolean(this.conversations.stopped?.(worker.id));
     const atLimit = Boolean(this.conversations.atPlanLimit?.(worker.id));
     const key = `${manager.id}:${crypto.randomUUID()}`;
+    const how = this.#deliveryOf(manager, urgent);
     const passed = this.conversations.pass(worker.id, {
       // Each its own: several sent while it works are all read.
       key,
@@ -1199,14 +1212,13 @@ export class Managers {
       note: managerMessage(manager.name, said),
       from: manager.id,
       said,
-      // An urgent one stops the turn going on instead.
-      steer: !urgent,
+      steer: how === 'next-step',
     });
     const delivery = stopped
       ? 'stopped'
       : atLimit
         ? 'plan-limit'
-        : urgent
+        : how === 'right-away'
           ? await this.conversations.hurryNote(worker.id, key)
           : passed === 'steered'
             ? 'steered'
@@ -1836,6 +1848,7 @@ export class Managers {
     const stopped = Boolean(this.conversations.stopped?.(manager.id));
     const busy = this.conversations.view(manager).status !== 'online';
     const noteKey = `${lead.id}:${approved ? 'ok' : 'own'}:${crypto.randomUUID()}`;
+    const how = this.#deliveryOf(lead, urgent);
     const passed = this.conversations.pass(manager.id, {
       key: noteKey,
       // Another team's job is handed over; a word about one of its own workers is said about it.
@@ -1843,8 +1856,7 @@ export class Managers {
       note: leadMessage(lead.name, said, { approved, job: report, yours }),
       from: lead.id,
       said,
-      // An urgent one stops the turn going on instead.
-      steer: !urgent,
+      steer: how === 'next-step',
     });
     if (!approved) {
       const line = this.history.read(manager.id).findLast((entry) => entry.kind === 'notice' && entry.from === lead.id);
@@ -1859,7 +1871,7 @@ export class Managers {
     // The user stopped it: Send now would undo that, so an urgent message waits like any other.
     const delivery = stopped
       ? 'stopped'
-      : urgent && this.conversations.hurryNote
+      : how === 'right-away' && this.conversations.hurryNote
         ? await this.conversations.hurryNote(manager.id, noteKey)
         : passed === 'steered'
           ? 'steered'
