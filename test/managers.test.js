@@ -3558,8 +3558,14 @@ for (const provider of ['claude', 'codex']) {
     const session = sessions.find((s) => s.contact.id === worker.id);
     t.after(() => session.close());
     conversations.send(worker.id, { text: 'User follow-up' });
+    // Codex takes an ordinary note into the turn going on. This Claude Code says nothing of what it can do, as one too
+    // old to add a message to a turn: the note waits for the worker to be free.
+    const steers = provider === 'codex';
     const normal = await managers.say(manager.id, worker.name, 'Ordinary note');
-    assert.match(normal, /waits until the worker is free/);
+    assert.match(
+      normal,
+      steers ? /in the turn it is in: it reads it at its next step/ : /waits until the worker is free/
+    );
     assert.equal(interrupts, 0);
     const result = await managers.say(manager.id, worker.name, 'Stop, do not push', true);
     assert.match(result, /at its next step/);
@@ -3568,7 +3574,7 @@ for (const provider of ['claude', 'codex']) {
     assert.equal(sent.length, 1, 'the current turn has not ended yet');
     const waiting = conversations.snapshot(worker.id);
     assert.equal(waiting.waiting, 1, 'manager notes never mark user messages queued');
-    assert.equal(waiting.waitingNotes.length, 2);
+    assert.equal(waiting.waitingNotes.length, steers ? 1 : 2, 'Codex read the ordinary note in its turn');
     const finish = async () => {
       if (provider === 'claude')
         output.push({
@@ -3591,6 +3597,14 @@ for (const provider of ['claude', 'codex']) {
     assert.match(sent[1], /Stop, do not push/);
     assert.doesNotMatch(sent[1], /Ordinary note|User follow-up/);
     assert.equal(conversations.snapshot(worker.id).waiting, 1);
+    if (steers) {
+      assert.deepEqual(conversations.snapshot(worker.id).waitingNotes, []);
+      const steered = requests.filter(({ method }) => method === 'turn/steer');
+      assert.equal(steered.length, 1, 'only the ordinary note went into the turn');
+      assert.match(steered[0].params.input.at(-1).text, /Ordinary note/);
+      assert.equal(steered[0].params.expectedTurnId, 'turn');
+      return;
+    }
     assert.equal(conversations.snapshot(worker.id).waitingNotes.length, 1);
     const noteId = conversations.snapshot(worker.id).waitingNotes[0];
     assert.equal(await conversations.cancel(worker.id, noteId), true);
@@ -3599,11 +3613,6 @@ for (const provider of ['claude', 'codex']) {
       false
     );
     assert.equal(interrupts, 1, 'cancelling a waiting manager note never interrupts');
-    if (provider === 'codex')
-      assert.equal(
-        requests.some(({ method }) => method === 'turn/steer'),
-        false
-      );
   });
 }
 
@@ -4643,4 +4652,364 @@ test('a manager’s settings are its own among the others, or else the first’s
   assert.equal(managerSettingsOf(settings, 'gone'), first, 'one that is no manager of the project any more');
   assert.equal(managerSettingsOf(settings, null), first);
   assert.equal(managerSettingsOf(settings), first);
+});
+
+// ---- a manager's message goes into the turn going on (see Conversations#steerNotes) -------------------------------
+
+/**
+ * A worker's session whose agent can take a message into the turn going on, as Claude Code and Codex can: it says it
+ * read one with `read`, or hands it back with `unread`.
+ */
+function steering(contact, emit) {
+  const session = {
+    contact,
+    emit,
+    sent: [],
+    steered: [],
+    cancelled: [],
+    hurried: [],
+    interrupts: 0,
+    /** @type {string[]} what was sent while it was at work, by id: it waits for a turn of its own */
+    queue: [],
+    waiting: 0,
+    inTurn: false,
+    refuses: false,
+    takesBack: true,
+    closed: false,
+  };
+  Object.defineProperty(session, 'queuedIds', { get: () => [...session.queue] });
+  Object.assign(session, {
+    send: (message) => {
+      session.sent.push(message);
+      if (session.inTurn && message.id) session.queue.push(message.id);
+    },
+    steer: (message) => {
+      if (!session.inTurn || session.refuses) return false;
+      session.steered.push(message);
+      return true;
+    },
+    cancel: async (id) => {
+      session.cancelled.push(id);
+      return session.takesBack;
+    },
+    sendNow: async (id) => void session.hurried.push(id),
+    setModel: async () => {},
+    interrupt: async () => {
+      session.interrupts += 1;
+    },
+    usage: async () => ({ limits: [] }),
+    close: () => {
+      session.closed = true;
+      emit({ type: 'state', state: 'offline' });
+    },
+    /** At work on a turn. */
+    work: () => {
+      session.inTurn = true;
+      emit({ type: 'state', state: 'working' });
+    },
+    /** The turn is over, having said `text`. */
+    finish: async (text = 'Done.') => {
+      emit({ type: 'text-end', key: crypto.randomUUID(), text });
+      emit({ type: 'result', isError: false, stopped: false, errorText: '', durationMs: 1, costUsd: 0 });
+      session.inTurn = false;
+      // What waited is read in the turn after.
+      session.queue = [];
+      emit({ type: 'state', state: 'idle' });
+      await settled();
+    },
+    read: (id) => emit({ type: 'steered', id, read: true }),
+    unread: (id) => emit({ type: 'steered', id, read: false }),
+  });
+  return session;
+}
+
+/** A worker at work on a long command, in a conversation whose sessions can take a message into the turn. */
+function steeringWorker(t, settings = {}) {
+  const app = setup(t);
+  const inApp = inTheApp(app, settings, steering);
+  const worker = app.worker('Claude (cart)');
+  inApp.conversations.send(worker.id, { text: 'Run the full test suite' });
+  const session = inApp.sessions.findLast((one) => one.contact.id === worker.id);
+  session.work();
+  session.emit({ type: 'tool', toolId: 'npm', activity: { kind: 'command', command: 'npm test' }, sub: false });
+  const bossSession = inApp.sessions.findLast((one) => one.contact.id === inApp.manager.id);
+  const managerLines = () =>
+    app.history
+      .read(inApp.manager.id)
+      .filter((entry) => entry.kind === 'notice')
+      .map((entry) => entry.text);
+  return { app, ...inApp, worker, session, bossSession, managerLines };
+}
+
+const STEERED =
+  /^Claude \(cart\) has your message, in the turn it is in: it reads it at its next step, and what it is doing goes on\. You are sent its answer/;
+
+test('a manager’s message to a worker at work goes into its turn: nothing is stopped, and that round answers it', async (t) => {
+  const { app, conversations, managers, manager, worker, session, shown, managerLines } = steeringWorker(t);
+  const told = await managers.say(manager.id, worker.name, 'Also check the coupon totals');
+  assert.match(told, STEERED);
+  const [id] = conversations.snapshot(worker.id).waitingNotes;
+  assert.deepEqual(
+    session.steered.map((message) => message.id),
+    [id],
+    'by its line, to be followed'
+  );
+  assert.match(session.steered[0].text, /Also check the coupon totals/);
+  assert.equal(session.sent.length, 1, 'no turn of its own');
+  assert.equal(session.interrupts, 0, 'nothing is stopped');
+  assert.deepEqual(session.hurried, []);
+  // It waits in the tray until the agent's next step, not for the turn to end.
+  session.emit({ type: 'tool-result', toolId: 'npm', isError: false, declined: false, output: '42 passing' });
+  session.emit({ type: 'text-end', key: 'k1', text: 'The suite passes.' });
+  session.read(id);
+  assert.deepEqual(conversations.snapshot(worker.id).waitingNotes, []);
+  assert.equal(app.history.read(worker.id).at(-1).id, id, 'its line is where it was read');
+  const told2 = shown.findLast(([to, event]) => to === worker.id && event.type === 'waiting-notes')[1];
+  assert.deepEqual(told2.moved, [id], 'and the window moves it there');
+  await session.finish('Coupon totals are right too.');
+  assert.equal(managerLines().at(-1), 'Claude (cart) answered: Coupon totals are right too.');
+  assert.equal(session.sent.length, 1, 'the note was never sent again');
+});
+
+test('a note its agent didn’t read as the turn ended is handed back, and read once the worker is free', async (t) => {
+  const { conversations, managers, manager, worker, session, managerLines } = steeringWorker(t);
+  await managers.say(manager.id, worker.name, 'Also check the coupon totals');
+  const [id] = conversations.snapshot(worker.id).waitingNotes;
+  session.unread(id);
+  assert.deepEqual(conversations.snapshot(worker.id).waitingNotes, [id], 'it waits again, in the tray');
+  assert.equal(session.sent.length, 1, 'not while the worker is at work');
+  await session.finish('The suite passes.');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/, 'once free, as any note that waits');
+  assert.deepEqual(conversations.snapshot(worker.id).waitingNotes, []);
+  assert.notEqual(managerLines().at(-1), 'Claude (cart) answered: The suite passes.', 'that round never read it');
+  session.work();
+  await session.finish('Coupon totals are right too.');
+  assert.equal(managerLines().at(-1), 'Claude (cart) answered: Coupon totals are right too.');
+});
+
+test('where the session can’t take it into the turn, the note waits for the worker to be free, as before', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t);
+  session.refuses = true;
+  const told = await managers.say(manager.id, worker.name, 'Also check the coupon totals');
+  assert.match(told, /and it waits until the worker is free/);
+  assert.equal(conversations.snapshot(worker.id).waitingNotes.length, 1);
+  assert.equal(session.interrupts, 0, 'never stopped instead');
+  await session.finish('The suite passes.');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/);
+});
+
+test('an urgent message never goes into the turn: Send now stops it, as before', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t);
+  const told = await managers.say(manager.id, worker.name, 'Stop, do not push', true);
+  assert.match(told, /requested through Send now/);
+  assert.deepEqual(session.steered, []);
+  assert.match(session.sent.at(-1).text, /Stop, do not push/);
+  const [id] = conversations.snapshot(worker.id).waitingNotes;
+  assert.deepEqual(session.hurried, [id]);
+  // Nor does an ordinary one after it go past it into the turn.
+  await managers.say(manager.id, worker.name, 'Then update the docs');
+  assert.deepEqual(
+    session.steered.map((message) => message.text.match(/update the docs/)?.[0]),
+    ['update the docs']
+  );
+});
+
+test('notes held after a Stop stay held: none goes into the turn, and one handed back by the Stop is held too', async (t) => {
+  const app = setup(t);
+  const { conversations, managers, sessions, manager } = inTheApp(app, {}, steering);
+  const worker = app.worker('Claude (cart)');
+  const guest = app.worker('Reviewer', { provider: 'codex' });
+  conversations.invite(worker.id, guest.id);
+  conversations.send(worker.id, { text: 'Run the full test suite' });
+  const session = sessions.findLast((one) => one.contact.id === worker.id);
+  session.work();
+  assert.match(await managers.say(manager.id, worker.name, 'Also check the coupon totals'), STEERED);
+  const [first] = conversations.snapshot(worker.id).waitingNotes;
+  await conversations.interrupt(worker.id);
+  assert.equal(session.interrupts, 1);
+  // The Stop ended the turn before its agent read it: its session hands it back.
+  session.unread(first);
+  session.emit({ type: 'result', isError: false, stopped: true, errorText: '', durationMs: 1, costUsd: 0 });
+  session.inTurn = false;
+  session.emit({ type: 'state', state: 'idle' });
+  await settled();
+  assert.equal(conversations.snapshot(worker.id).notesHeld, 'stopped');
+  assert.equal(session.sent.length, 1, 'held for the user');
+  // While the user's Stop holds them, nothing goes into a turn: not even one the user's Send now started.
+  session.work();
+  assert.match(await managers.say(manager.id, worker.name, 'Then update the docs'), /The user stopped it/);
+  assert.equal(session.steered.length, 1);
+  assert.equal(conversations.snapshot(worker.id).waitingNotes.length, 2);
+});
+
+test('with guests, a note goes only into the turn of the agent that reads notes, while it is the one at work', async (t) => {
+  const app = setup(t);
+  const { conversations, managers, sessions, manager } = inTheApp(app, {}, steering);
+  const worker = app.worker('Claude (cart)');
+  const guest = app.worker('Reviewer', { provider: 'codex' });
+  conversations.invite(worker.id, guest.id);
+  conversations.send(worker.id, { text: '@Reviewer look over the diff' });
+  const reviewer = sessions.findLast((one) => one.contact.id === guest.id);
+  const host = () => sessions.findLast((one) => one.contact.id === worker.id);
+  assert.match(reviewer.sent.at(-1).text, /look over the diff/);
+  reviewer.work();
+  // The host reads notes, and the reviewer is the one at work: the note waits, as it always did.
+  assert.match(await managers.say(manager.id, worker.name, 'Also check the coupon totals'), /waits until the worker/);
+  assert.deepEqual(reviewer.steered, []);
+  assert.equal(host()?.steered.length ?? 0, 0);
+  await reviewer.finish('Looks fine.');
+  // Free, the host reads it on a turn of its own.
+  assert.match(host().sent.at(-1).text, /Also check the coupon totals/);
+  // At work on that turn, the host takes the next one into it.
+  host().work();
+  assert.match(await managers.say(manager.id, worker.name, 'Then update the docs'), STEERED);
+  assert.match(host().steered[0].text, /Then update the docs/);
+  assert.deepEqual(reviewer.steered, []);
+});
+
+test('Send now on a note in the turn takes it back, for a turn of its own now', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t);
+  await managers.say(manager.id, worker.name, 'Also check the coupon totals');
+  const [id] = conversations.snapshot(worker.id).waitingNotes;
+  const sending = conversations.sendNow(worker.id, id);
+  await settled();
+  assert.deepEqual(session.cancelled, [id], 'taken back from the turn');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/);
+  assert.deepEqual(session.hurried, [id], 'and sent now, as any note that waits');
+  assert.deepEqual(session.steered.length, 1, 'not into the turn again');
+  await session.finish('Stopped for it.');
+  assert.equal(await sending, 'next-step');
+});
+
+test('Edit and Cancel on a note in the turn take it back from it, unless its agent read it meanwhile', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t);
+  await managers.say(manager.id, worker.name, 'Also check the coupon totals');
+  await managers.say(manager.id, worker.name, 'Then update the docs');
+  const [first, second] = conversations.snapshot(worker.id).waitingNotes;
+  assert.deepEqual(await conversations.takeNote(worker.id, first), {
+    text: 'Also check the coupon totals',
+    from: managers.store.getContact(manager.id).name,
+  });
+  assert.deepEqual(session.cancelled, [first]);
+  assert.deepEqual(conversations.snapshot(worker.id).waitingNotes, [second]);
+  // Put back, it waits for the worker to be free, as before: it goes into no turn.
+  assert.equal(conversations.putBackNote(worker.id, first), true);
+  assert.equal(session.steered.length, 2);
+  const [, back] = conversations.snapshot(worker.id).waitingNotes;
+  // Read as Cancel was pressed: it stays read.
+  session.takesBack = false;
+  assert.equal(await conversations.cancel(worker.id, second), false);
+  session.read(second);
+  assert.deepEqual(conversations.snapshot(worker.id).waitingNotes, [back]);
+  await session.finish('The suite passes.');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/, 'put back, read once it is free');
+});
+
+test('what the manager hears goes into its own turn too, with the quiet news that waited; a Stop holds what it didn’t read', async (t) => {
+  const { conversations, managers, manager, worker, bossSession } = steeringWorker(t);
+  const steered = [];
+  Object.assign(bossSession, {
+    steer: (message) => (steered.push(message), true),
+    cancel: async () => true,
+  });
+  bossSession.emit({ type: 'state', state: 'working' });
+  // Quiet news waits for a note that starts it, and goes with it.
+  conversations.pass(manager.id, { key: 'taken:x', line: '', note: 'You were taken.', quiet: true });
+  conversations.pass(manager.id, {
+    key: worker.id,
+    line: 'Claude (cart) changed 1 file: Done.',
+    note: 'Claude (cart) changed a file.',
+    from: worker.id,
+  });
+  assert.equal(steered.length, 1, 'a worker’s report goes into the manager’s turn as a message of the manager’s does');
+  assert.match(steered[0].text, /^You were taken\.\n\n[^]*Claude \(cart\) changed a file\./);
+  const [id] = conversations.snapshot(manager.id).waitingNotes;
+  await conversations.interrupt(manager.id);
+  bossSession.emit({ type: 'steered', id, read: false });
+  bossSession.emit({ type: 'result', isError: false, stopped: true, errorText: '', durationMs: 1, costUsd: 0 });
+  bossSession.emit({ type: 'state', state: 'idle' });
+  await settled();
+  assert.equal(conversations.snapshot(manager.id).notesHeld, 'stopped', 'held for the user, as notes after a Stop are');
+  assert.equal(bossSession.sent.length, 1, 'nothing read meanwhile');
+  // Your next message lets them go: read once its turn is over, as notes held by a Stop are.
+  conversations.send(manager.id, { text: 'Go on' });
+  bossSession.emit({ type: 'state', state: 'working' });
+  bossSession.emit({ type: 'result', isError: false, stopped: false, errorText: '', durationMs: 1, costUsd: 0 });
+  bossSession.emit({ type: 'state', state: 'idle' });
+  await settled();
+  assert.match(bossSession.sent.at(-1).text, /You were taken\.\n\n[^]*Claude \(cart\) changed a file\./);
+  assert.equal(managers.oversees(manager), true);
+});
+
+test('a tag of the manager from a worker’s conversation waits for it to be free, as its line there says', async (t) => {
+  const { conversations, managers, worker, bossSession } = steeringWorker(t);
+  const steered = [];
+  bossSession.steer = (message) => (steered.push(message), true);
+  bossSession.emit({ type: 'state', state: 'working' });
+  const key = await managers.ask(worker.id, { text: '@shop manager is the cart done?', entryId: 'e1' });
+  assert.ok(key);
+  assert.deepEqual(steered, [], 'its answer is a round of its own, in the worker’s conversation');
+  assert.equal(conversations.snapshot(managers.managerOf(worker).id).waitingNotes.length, 1);
+});
+
+// ---- Its messages reach a worker, as the user picked it on the manager's page --------------------------------------
+
+test('at its next step, picked or never picked, a message goes into the worker’s turn', async (t) => {
+  for (const settings of [{}, { delivery: 'next-step' }]) {
+    const { managers, manager, worker, session } = steeringWorker(t, settings);
+    assert.match(await managers.say(manager.id, worker.name, 'Also check the coupon totals'), STEERED);
+    assert.equal(session.steered.length, 1);
+    assert.equal(session.interrupts + session.hurried.length, 0);
+  }
+});
+
+test('at its next step, a worker whose service can’t take it into the turn reads it once its turn ends', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t, { delivery: 'next-step' });
+  session.refuses = true;
+  assert.match(
+    await managers.say(manager.id, worker.name, 'Also check the coupon totals'),
+    /waits until the worker is free/
+  );
+  assert.deepEqual(session.hurried, [], 'never stopped instead');
+  assert.equal(conversations.snapshot(worker.id).waitingNotes.length, 1);
+  await session.finish('The suite passes.');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/);
+});
+
+test('when its turn ends, a message waits in the tray, as before, though the worker’s service could take it in', async (t) => {
+  const { conversations, managers, manager, worker, session, managerLines } = steeringWorker(t, {
+    delivery: 'turn-end',
+  });
+  assert.match(
+    await managers.say(manager.id, worker.name, 'Also check the coupon totals'),
+    /waits until the worker is free/
+  );
+  assert.deepEqual(session.steered, []);
+  assert.deepEqual(session.hurried, []);
+  assert.equal(session.interrupts, 0);
+  assert.equal(conversations.snapshot(worker.id).waitingNotes.length, 1);
+  await session.finish('The suite passes.');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/, 'read once the worker is free');
+  session.work();
+  await session.finish('Coupon totals are right too.');
+  assert.equal(managerLines().at(-1), 'Claude (cart) answered: Coupon totals are right too.');
+});
+
+test('right away, every message stops what the worker is doing, as an urgent one does', async (t) => {
+  const { conversations, managers, manager, worker, session } = steeringWorker(t, { delivery: 'right-away' });
+  const told = await managers.say(manager.id, worker.name, 'Also check the coupon totals');
+  assert.match(told, /requested through Send now/);
+  assert.deepEqual(session.steered, []);
+  const [id] = conversations.snapshot(worker.id).waitingNotes;
+  assert.deepEqual(session.hurried, [id], 'sent now: the turn going on stops for it');
+  assert.match(session.sent.at(-1).text, /Also check the coupon totals/);
+});
+
+test('an urgent message stops the worker whatever is picked', async (t) => {
+  for (const delivery of ['next-step', 'turn-end']) {
+    const { conversations, managers, manager, worker, session } = steeringWorker(t, { delivery });
+    assert.match(await managers.say(manager.id, worker.name, 'Stop, do not push', true), /requested through Send now/);
+    assert.deepEqual(session.steered, [], delivery);
+    assert.deepEqual(session.hurried, conversations.snapshot(worker.id).waitingNotes, delivery);
+  }
 });

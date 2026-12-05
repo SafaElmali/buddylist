@@ -2512,3 +2512,21 @@ test('with answer-only or read-only access the card says to allow more from the 
   screen().accessChanged();
   assert.ok(button('Allow 6 more', root.querySelector('.ph-handoffs')));
 });
+
+test('a manager note read in the turn it went into goes to where it was read', async (t) => {
+  const { open, root } = setup(t, { state: 'working' });
+  const screen = await open('a');
+  screen.heard({ type: 'notice', text: 'Manager says: also check the totals', managerNote: true, entryId: 'n1' });
+  screen.heard({ type: 'waiting-notes', ids: ['n1'] });
+  screen.heard({ type: 'notice', text: 'Claude ran npm test' });
+  const note = root.querySelector('.ph-manager-note');
+  const lines = () =>
+    root
+      .querySelectorAll('.ph-note')
+      .map((line) => (line.querySelector('p') ?? line).textContent.trim())
+      .filter((text) => !text.startsWith('Archived'));
+  assert.deepEqual(lines(), ['Manager says: also check the totals', 'Claude ran npm test']);
+  screen.heard({ type: 'waiting-notes', ids: [], moved: ['n1'] });
+  assert.deepEqual(lines(), ['Claude ran npm test', 'Manager says: also check the totals'], 'after what its agent did');
+  assert.equal(note.querySelector('.ph-queued').hidden, true);
+});

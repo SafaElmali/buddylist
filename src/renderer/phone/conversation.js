@@ -557,10 +557,7 @@ export class ConversationScreen {
         this.#waiting = { count: event.count || 0, inLine: Boolean(event.inLine) };
         const mine = (id) => this.transcript.querySelector(`.ph-me[data-id="${CSS.escape(id)}"]`);
         // What was read is moved to where it was read, after what came in meanwhile.
-        for (const id of event.moved || []) {
-          const node = mine(id);
-          if (node) this.transcript.append(node);
-        }
+        this.#moveDown((event.moved || []).map(mine));
         this.#markQueued();
         // What a Stop dropped unread, from here or from anywhere else, says so where it was said.
         for (const id of event.dropped || []) {
@@ -570,6 +567,12 @@ export class ConversationScreen {
         return;
       }
       case 'waiting-notes':
+        // A note read in the turn it was added to goes to where it was read.
+        this.#moveDown(
+          (event.moved || []).map((id) =>
+            this.transcript.querySelector(`.ph-manager-note[data-note="${CSS.escape(id)}"]`)
+          )
+        );
         this.#waitingNotes = new Set(event.ids || []);
         this.#notesHeld = event.held || null;
         return this.#markQueued();
@@ -1031,6 +1034,11 @@ export class ConversationScreen {
   #othersWaiting() {
     const waiting = homeSections(this.contacts || []).find((section) => section.id === 'waiting');
     return (waiting?.members || []).filter((contact) => contact.id !== this.contactId);
+  }
+
+  /** Lines read only now go to where they were read, after what came in meanwhile. @param {(Element | null)[]} nodes */
+  #moveDown(nodes) {
+    for (const node of nodes) if (node) this.transcript.append(node);
   }
 
   /**

@@ -709,7 +709,9 @@ function managerTools(hostId, managers, leadName, guests = []) {
       description:
         'Send one of the conversations you oversee a message: what it has to change, why, and where that was ' +
         'said. The user is asked first, and reads it before it goes. Its window shows it then, and its agent ' +
-        'reads it once it is free, as a note from you. Use urgent only for corrections that must reach it before ' +
+        'reads it as a note from you: where it is at work, as the user set your messages to reach it (by default at its ' +
+        'next step, without stopping what it is doing), else once it is free. Use urgent only for corrections that ' +
+        'must reach it before ' +
         'it continues: stop, do not push or merge, or wrong direction. Urgent uses the worker’s Send now behaviour, ' +
         'which may interrupt its current turn and running tool. It cannot undo completed work. ' +
         'Its answer is sent back to you. A conversation is sent a ' +

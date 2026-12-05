@@ -444,6 +444,14 @@ export class Conversation {
     return this.#tail ? this.root.insertBefore(node, this.#tail) : this.root.appendChild(node);
   }
 
+  /** Lines read only now go down to the newest one, by id, as the conversation's history has them. @param {string[]} ids */
+  #moveDown(ids) {
+    for (const id of ids) {
+      const node = this.message(id);
+      if (node) this.#add(node);
+    }
+  }
+
   /**
    * What stays under the newest line, such as an agent's to-do list: lines are added above it. It is
    * made the first time something asks for it.
@@ -752,10 +760,7 @@ export class Conversation {
     this.#waitingIds = ids ? new Set(ids) : null;
     this.#waitingTo = to ?? null;
     this.keepPinned(() => {
-      for (const id of moved) {
-        const node = this.message(id);
-        if (node) this.#add(node);
-      }
+      this.#moveDown(moved);
       // `slice(-0)` would be all of them.
       const messages = [...this.root.querySelectorAll('.msg.me')];
       const waiting = new Set(
@@ -1137,11 +1142,14 @@ export class Conversation {
    * Manager notes have explicit identities; they do not consume the user's queued-message count.
    * @param {string[]} [ids]
    * @param {'stopped' | 'paused' | 'plan-limit' | null} [held]  why they wait for you, if they do: the tray says so
+   * @param {string[]} [moved]  notes read in the turn they were added to, by id: they go down to the newest line, where
+   *   they were read, as the conversation's history has them (see #steeredHeard in conversations.js)
    */
-  showWaitingNotes(ids = [], held = null) {
+  showWaitingNotes(ids = [], held = null, moved = []) {
     this.#notesHeld = held;
     const waiting = new Set(ids);
     this.keepPinned(() => {
+      this.#moveDown(moved);
       for (const node of this.root.querySelectorAll('.manager-note'))
         node.classList.toggle('waiting', waiting.has(node.dataset.id));
     });

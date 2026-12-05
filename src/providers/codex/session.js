@@ -50,6 +50,9 @@ const UNAPPLIED_SPEED =
   'Codex cannot confirm the saved speed setting. Reconnect or update Codex to apply it; its own settings remain in use.';
 
 const textInput = (text) => ({ type: 'text', text, text_elements: [] });
+/** @param {{ mediaType: string, data: string }[]} images */
+const toPictures = (images) =>
+  images.map((img) => ({ type: 'image', url: `data:${img.mediaType};base64,${img.data}` }));
 
 // What Codex and the user are told of a command a session kept from changing files was declined (see #onRequest).
 const READ_ONLY_DECLINED =
@@ -141,6 +144,12 @@ export class CodexSession extends BaseSession {
     this.starting = 0;
     /** @type {import('../contract.js').OutgoingMessage[]} messages kept until the current turn ends */
     this.queue = [];
+    /**
+     * The messages added to the turn going on (see steer), by id, until Codex answers whether it took each: that
+     * answer. One taken back meanwhile is no longer here (see cancel).
+     * @type {Map<string, Promise<boolean>>}
+     */
+    this.steering = new Map();
     this.draining = false;
     this.hurried = false;
     this.hurriedTurn = null;
@@ -824,6 +833,26 @@ export class CodexSession extends BaseSession {
     else void this.#drain();
   }
 
+  /**
+   * Adds a message to the turn going on, without stopping it: Codex reads it at its next step (see #steer). `steered`
+   * says once Codex took it, or that it didn't, as its turn ended before the message got there: it is handed back then.
+   * @param {import('../contract.js').OutgoingMessage} message  with its id
+   * @returns {boolean}  whether it was added: not without a turn going on, nor to a review or a turn being stopped
+   */
+  steer({ id, text, images = [] }) {
+    const { rpc } = this;
+    if (!id || !rpc || !this.turnId || !this.inTurn || this.reviewing || this.hurried) return false;
+    const taken = this.#steer(rpc, [...toPictures(images), textInput(text)])
+      .catch(() => false)
+      .then((read) => {
+        // One taken back meanwhile is the app's again (see cancel).
+        if (this.steering.delete(id) || read) this.emit({ type: 'steered', id, read });
+        return read;
+      });
+    this.steering.set(id, taken);
+    return true;
+  }
+
   /** Start only one message at a time, including while the thread or turn is opening. */
   async #drain() {
     if (this.draining || this.inTurn || !this.queue.length) return;
@@ -848,6 +877,12 @@ export class CodexSession extends BaseSession {
   }
 
   async cancel(id) {
+    const taken = this.steering.get(id);
+    // On its way into the turn: taken back only where Codex doesn't take it.
+    if (taken) {
+      this.steering.delete(id);
+      return !(await taken);
+    }
     const at = this.queue.findIndex((message) => message.id === id);
     if (!id || at === -1) return false;
     this.queue.splice(at, 1);
@@ -894,7 +929,7 @@ export class CodexSession extends BaseSession {
         { target: rest ? { type: 'custom', instructions: rest } : { type: 'uncommittedChanges' } },
       ];
     }
-    const pictures = images.map((img) => ({ type: 'image', url: `data:${img.mediaType};base64,${img.data}` }));
+    const pictures = toPictures(images);
     const path = this.skills.get(name);
     if (!path) return this.#turn([...pictures, textInput(text)]);
     // Saying where the skill is saves Codex looking for it.

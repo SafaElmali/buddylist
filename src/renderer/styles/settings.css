@@ -298,6 +298,32 @@
   margin: 7px 0 0 20px;
 }
 
+/* One of a few choices, one under the other, each with what it does under it. */
+.st-radios {
+  display: grid;
+  gap: 12px;
+}
+
+.st-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.st-radio input {
+  flex: none;
+  margin: 2px 0 0;
+}
+
+.st-radio b {
+  color: var(--text-soft);
+}
+
+.st-radio .st-hint {
+  margin-top: 4px;
+}
+
 /* Several switches in one group, one under the other. */
 .st-toggles {
   display: grid;

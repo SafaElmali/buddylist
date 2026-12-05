@@ -13,6 +13,7 @@ import {
   NEW_WORKERS,
   WORKER_MODES,
   cleanWorkers,
+  deliveries,
   leadChoices,
   managerSettingsOf,
   switchedTo,
@@ -484,6 +485,41 @@ export function newWorkersGroup(providers, kept, onSave, managerService = 'claud
 }
 
 /**
+ * Its messages reach a worker, or a manager for a project manager: how a message of its reaches one that is at work,
+ * each choice with what it does under it (see deliveries).
+ * @param {import('../../shared/managers.js').Delivery | undefined} kept  none for the first
+ * @param {'worker' | 'manager'} who  whom its messages are for
+ * @param {(delivery: import('../../shared/managers.js').Delivery) => void} onSave
+ */
+export function deliveryGroup(kept, who, onSave) {
+  const choices = deliveries(who);
+  const picked = kept ?? choices[0].id;
+  const title = `Its messages reach a ${who}`;
+  const radios = el(
+    html`<div class="st-radios" role="radiogroup" aria-label="${title}">
+      ${choices.map(
+        (one) =>
+          html`<label class="st-radio"
+            ><input type="radio" name="delivery" value="${one.id}" /><span
+              ><b>${one.label}</b>
+              <p class="st-hint">${one.hint}</p></span
+            ></label
+          >`
+      )}
+    </div>`
+  );
+  for (const radio of /** @type {HTMLInputElement[]} */ ([...radios.querySelectorAll('input')])) {
+    radio.checked = radio.value === picked;
+    radio.addEventListener('change', () => radio.checked && onSave(/** @type {any} */ (radio.value)));
+  }
+  return group(
+    title,
+    `When it sends a ${who} a message while the ${who} is at work. An urgent message always stops what the ${who} is doing.`,
+    radios
+  );
+}
+
+/**
  * What one of a project's managers is set up with, by its contact (see managerSettingsOf).
  * @param {import('../../main/project-settings.js').ProjectView} project
  * @param {string} [id]
@@ -684,6 +720,7 @@ function managerSettings(
     ...(lead
       ? []
       : newWorkersGroup(providers, settings.workers, (workers) => change({ workers }), settings.provider || 'claude')),
+    deliveryGroup(settings.delivery, lead ? 'manager' : 'worker', (delivery) => change({ delivery })),
     ...conversationsOnly(
       group(
         'Scope',

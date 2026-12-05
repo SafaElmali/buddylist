@@ -38,6 +38,13 @@ import { mentions } from './mentions.js';
  *   the user's defaults for new contacts
  * @property {string[]} [team]  for a project manager, the managers it oversees, by contact. None for all of them, the
  *   ones added later too: what every project manager had before it could have a list (see leadOfEach)
+ * @property {Delivery} [delivery]  how its messages reach a conversation at work, as Its messages reach a worker (a
+ *   manager for a project manager) has it (see deliveries). None for the first: at its next step
+ */
+
+/**
+ * How a manager's messages reach a conversation at work (see deliveries).
+ * @typedef {'next-step' | 'turn-end' | 'right-away'} Delivery
  */
 
 /**
@@ -382,6 +389,34 @@ export const WORKER_MODES = Object.freeze([
 ]);
 
 /**
+ * What Its messages reach a worker offers, in Settings, under Permission mode: how a manager's messages reach a worker
+ * that is at work, by what is kept as its `delivery`. A project manager's page has it for its messages to the managers
+ * it oversees. The first is kept as none. An urgent message stops what the other is doing, whatever is picked.
+ * @param {'worker' | 'manager'} who  whom its messages are for
+ * @returns {{ id: Delivery, label: string, hint: string }[]}
+ */
+export const deliveries = (who) => [
+  {
+    id: 'next-step',
+    label: 'At its next step',
+    hint: `Between two steps: what the ${who} is doing goes on. Where its service can’t, once its turn ends.`,
+  },
+  {
+    id: 'turn-end',
+    label: 'When its turn ends',
+    hint: `It waits in the tray until the ${who} is done with what it is doing.`,
+  },
+  {
+    id: 'right-away',
+    label: 'Right away',
+    hint: `The ${who} stops what it is doing, a command it is running too, and reads it at once.`,
+  },
+];
+
+/** What a delivery can be, as it is kept: none for the first. */
+const DELIVERIES = Object.freeze(deliveries('worker').map((one) => one.id));
+
+/**
  * New workers use as it is kept: the user's defaults for anything it can't be, and a service picked by its id. Its
  * Permission mode is the service's default for anything it can't be, and a mode picked by its id.
  * @param {unknown} value
@@ -427,6 +462,7 @@ export function cleanManager(value) {
     brief: lines(typed.brief, BRIEF_MAX),
     ...(scope.length && { scope }),
     ...((workers.use !== 'defaults' || workers.mode) && { workers }),
+    ...(DELIVERIES.includes(typed.delivery) && typed.delivery !== DELIVERIES[0] && { delivery: typed.delivery }),
     // An empty list is kept: a project manager over nobody is not one over all.
     ...(Array.isArray(typed.team) && {
       team: [...new Set(typed.team.filter((id) => typeof id === 'string' && CONTACT_ID.test(id)))].slice(

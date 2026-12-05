@@ -527,3 +527,27 @@ test('what waits leaves the lines for the tray, says who it is for in a group, a
   conversation.showWaiting(0);
   assert.equal(tray.root.hidden, true);
 });
+
+test('a manager note read in the turn it went into leaves the tray for where it was read', (t) => {
+  page(t);
+  const previousCSS = globalThis.CSS;
+  globalThis.CSS = { escape: (value) => value };
+  t.after(() => {
+    globalThis.CSS = previousCSS;
+  });
+  const root = el(html`<div></div>`);
+  const tray = trayOf();
+  const conversation = new Conversation(
+    root,
+    { participants: [] },
+    { sendNow: async () => {}, cancel: async () => {}, edit: async () => {}, tray }
+  );
+  const note = conversation.addNotice('shop manager says: also check the totals', { id: 'note', managerNote: true });
+  conversation.showWaitingNotes(['note']);
+  const after = conversation.addNotice('Claude ran npm test');
+  assert.equal(root.lastElementChild, after);
+  conversation.showWaitingNotes([], null, ['note']);
+  assert.equal(root.lastElementChild, note, 'after what its agent did meanwhile');
+  assert.equal(note.classList.contains('waiting'), false);
+  assert.equal(tray.entries().length, 0);
+});
