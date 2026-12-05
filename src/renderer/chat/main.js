@@ -2148,7 +2148,7 @@ function onSessionEvent(event) {
       conversation.dropped(event.dropped);
       break;
     case 'waiting-notes':
-      conversation.showWaitingNotes(event.ids, event.held);
+      conversation.showWaitingNotes(event.ids, event.held, event.moved);
       break;
     case 'context':
       setContext({ used: event.used, size: event.size }, event.speaker);

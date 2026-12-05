@@ -53,6 +53,11 @@ const CHECK_IN_INSTRUCTIONS =
 // How many of the messages sent to Claude are remembered until Claude Code says it took each one in.
 const SENT_KEPT = 20;
 
+// What a Claude Code says it can do whose queue of messages sent during a turn the app relies on to add one to the
+// turn going on (see steer): it says which of them wait as it stops a turn, takes one back by its id, and says as it
+// starts on one. Claude Code 2.1.319, the bundled one, has it.
+const STEERING = 'interrupt_receipt_v1';
+
 // How long what a login's Claude Code last said of room in its plan holds: a turn started within it is not asked about
 // again before it starts. Its first request says anew, and one served from usage credits is stopped then.
 const PLAN_FRESH_MS = 60_000;
@@ -195,6 +200,32 @@ const repliedWith = ({ type, parent_tool_use_id: helper, message }, words) =>
 const fastModeStatus = ({ fast_mode_state: state, fast_mode_disabled_reason: reason }) => ({
   state,
   ...(reason && { reason }),
+});
+
+/**
+ * A message for Claude Code, with its pictures. Claude Code keeps it by the id it is sent with: the one it has in the
+ * conversation's history.
+ * @param {string} text
+ * @param {{ mediaType: string, data: string }[]} images
+ * @param {string} [id]
+ * @returns {import('@anthropic-ai/claude-agent-sdk').SDKUserMessage}
+ */
+const userMessage = (text, images, id) => ({
+  type: 'user',
+  message: {
+    role: 'user',
+    content: images.length
+      ? [
+          ...images.map((img) => ({
+            type: 'image',
+            source: { type: 'base64', media_type: img.mediaType, data: img.data },
+          })),
+          { type: 'text', text },
+        ]
+      : text,
+  },
+  parent_tool_use_id: null,
+  ...(id && { uuid: id }),
 });
 
 function promptKind(toolName) {
@@ -357,6 +388,14 @@ export class ClaudeSession extends BaseSession {
     // Keep waiting messages here, so selection and cancellation are atomic even while the SDK finishes a turn.
     /** @type {import('../contract.js').OutgoingMessage[]} */
     this.queue = [];
+    /**
+     * The messages added to the turn going on (see steer), by id, until Claude Code starts on each: at Claude's next
+     * step in that turn, or in a turn of its own right after it. `over`: that turn ended first.
+     * @type {Map<string, import('../contract.js').OutgoingMessage & { over?: boolean }>}
+     */
+    this.steering = new Map();
+    /** Whether this Claude Code can have a message added to the turn going on (see STEERING), as it says each turn */
+    this.steers = false;
     this.dispatching = false;
     this.hurried = false;
     /** @type {string | null} where in its conversation the next Claude Code picks it up, once `rewind` went back in it */
@@ -620,6 +659,8 @@ export class ClaudeSession extends BaseSession {
         return this.#handleToolResults(msg);
       case 'result':
         return this.#handleResult(msg);
+      case 'command_lifecycle':
+        return this.#commandStarted(msg);
       case 'rate_limit_event': {
         // Claude Code says this whenever the plan's limits change. One that turns requests away
         // is the one a turn ran into, should it be turned away.
@@ -641,6 +682,7 @@ export class ClaudeSession extends BaseSession {
       this.sentBeforeInit = [];
       this.contact.sessionId = msg.session_id;
       this.mainModel = msg.model || '';
+      this.steers = Array.isArray(msg.capabilities) && msg.capabilities.includes(STEERING);
       this.#forgetMissingOutputStyle();
       this.emit({
         type: 'ready',
@@ -814,9 +856,66 @@ export class ClaudeSession extends BaseSession {
     this.lastMessage = null;
   }
 
+  /**
+   * Claude Code says how a message it was sent fares. One added to the turn going on that it starts on is read: at
+   * Claude's next step in that turn, or in a turn of its own right after it, where the turn had no step left. That turn
+   * is about it.
+   * @param {{ command_uuid?: string, state?: string }} msg
+   */
+  #commandStarted({ command_uuid: id, state }) {
+    const steered = id && this.steering.get(id);
+    if (!steered || state !== 'started') return;
+    this.steering.delete(id);
+    // A turn of its own: Claude is at work on it from now, before Claude Code says the turn started (see
+    // #handleSystem), so that nothing that waits goes along with it.
+    if (steered.over) {
+      this.lastMessage = { text: steered.text, images: steered.images || [], id };
+      if (this.state === 'idle') {
+        this.setState('working');
+        this.#stopUnasked();
+      }
+    }
+    this.emit({ type: 'steered', id, read: true });
+  }
+
+  /**
+   * Takes a message added to the turn going on back from Claude Code before Claude reads it.
+   * @param {string} id
+   * @returns {Promise<boolean>}  whether it was taken back: not one Claude read
+   */
+  async #withdraw(id) {
+    const steered = this.steering.get(id);
+    if (!steered) return false;
+    let cancelled = false;
+    try {
+      // Left out of the SDK's types, as getSettings is: Claude Code answers whether it took the message back.
+      cancelled = Boolean(await this.q?.cancelAsyncMessage?.(id));
+    } catch {
+      // Claude Code is gone, and the message with it (see #endCheckIns).
+    }
+    if (!cancelled || this.steering.get(id) !== steered) return false;
+    this.steering.delete(id);
+    return true;
+  }
+
+  /**
+   * The turn is over with messages added to it that Claude hasn't read. Claude Code starts on one by itself where the
+   * turn had no step left for it, in a turn of its own right after. One still waiting in Claude Code, as after a Stop,
+   * is taken back from it, and handed back unread: the app has it read as any message that waits.
+   */
+  async #steeredLeft() {
+    for (const steered of this.steering.values()) steered.over = true;
+    const ids = [...this.steering.keys()];
+    const taken = await Promise.all(ids.map((id) => this.#withdraw(id)));
+    ids.forEach((id, i) => taken[i] && this.emit({ type: 'steered', id, read: false }));
+  }
+
   /** Claude Code is gone, and what Claude set itself to be woken for went with it, as did what waited for Claude. */
   #endCheckIns(keepQueued = false) {
     this.sentPrompts = [];
+    // What was added to the turn going on and not read yet goes back unread, as Claude Code is gone with it.
+    for (const id of this.steering.keys()) this.emit({ type: 'steered', id, read: false });
+    this.steering.clear();
     if (!keepQueued) this.queue = [];
     this.dispatching = false;
     this.inTurn = false;
@@ -1086,7 +1185,9 @@ export class ClaudeSession extends BaseSession {
     // Once the turn is over as far as anyone can tell: going on elsewhere starts Claude Code again.
     this.dispatching = false;
     this.hurried = false;
+    const left = this.steering.size ? this.#steeredLeft() : null;
     if (limited || credit) queueMicrotask(() => this.#goOnElsewhere(credit));
+    else if (left) void left.then(() => this.#drain());
     else queueMicrotask(() => this.#drain());
   }
 
@@ -1562,8 +1663,29 @@ export class ClaudeSession extends BaseSession {
     // And a turn stopped at the plan's limit is tried again, asking the plan afresh.
     this.held = null;
     this.queue.push(message);
-    if (this.dispatching || this.inTurn) this.setWaiting(this.queue.length);
+    if (this.dispatching || this.inTurn || this.steering.size) this.setWaiting(this.queue.length);
     else this.#drain();
+  }
+
+  /**
+   * Adds a message to the turn going on, without stopping it: Claude Code hands it to Claude at its next step, between
+   * two tool calls, as it does a message typed into it mid-turn. Where the turn has no step left, Claude Code has Claude
+   * read it in a turn of its own right after, before anything that waits for one. `steered` says once Claude read it,
+   * or that it didn't: it is handed back then.
+   * @param {import('../contract.js').OutgoingMessage} message  with its id
+   * @returns {boolean}  whether it was added: not without a turn going on, one being stopped or moved to another
+   *   account, nor to a Claude Code too old to say when Claude reads it
+   */
+  steer({ text, images = [], id }) {
+    const stopping = this.stopped || this.hurried || Boolean(this.creditStopping);
+    const checking = Boolean(this.accountCheck || this.creditCheck);
+    if (!id || !this.q || !this.inTurn || stopping || checking || !this.steers) return false;
+    this.steering.set(id, { text, images, id });
+    // Claude Code says it is about to hand it to Claude, as it says of any prompt (see #promptSubmitted).
+    this.sentPrompts = [...this.sentPrompts, { text, id }].slice(-SENT_KEPT);
+    // 'next': at Claude's next step. Left out, Claude Code does the same; 'now' would end the turn there.
+    this.input.push({ ...userMessage(text, images, id), priority: 'next' });
+    return true;
   }
 
   get queuedIds() {
@@ -1571,7 +1693,9 @@ export class ClaudeSession extends BaseSession {
   }
 
   #drain() {
-    if (this.closed || this.dispatching || this.inTurn || this.held || !this.queue.length) return;
+    // Claude Code may start on what was added to the turn before by itself (see #steeredLeft): that goes first.
+    const waits = this.dispatching || this.inTurn || this.held || this.steering.size;
+    if (this.closed || waits || !this.queue.length) return;
     const message = this.queue.shift();
     this.dispatching = true;
     this.setWaiting(this.queue.length);
@@ -1649,22 +1773,7 @@ export class ClaudeSession extends BaseSession {
     this.lastMessage = { text, images, id };
     if (!this.initialized) this.sentBeforeInit.push({ text, images, id });
     this.sentPrompts = [...this.sentPrompts, { text, ...(id && { id }) }].slice(-SENT_KEPT);
-    const content = images.length
-      ? [
-          ...images.map((img) => ({
-            type: 'image',
-            source: { type: 'base64', media_type: img.mediaType, data: img.data },
-          })),
-          { type: 'text', text },
-        ]
-      : text;
-    // Claude Code keeps the message by the id it is sent with: the one it has in the conversation's history.
-    this.input.push({
-      type: 'user',
-      message: { role: 'user', content },
-      parent_tool_use_id: null,
-      ...(id && { uuid: id }),
-    });
+    this.input.push(userMessage(text, images, id));
     this.setState('working');
   }
 
@@ -1689,6 +1798,8 @@ export class ClaudeSession extends BaseSession {
   }
 
   async cancel(id) {
+    // Added to the turn going on: taken back unless Claude read it meanwhile.
+    if (this.steering.has(id)) return this.#withdraw(id);
     const at = this.queue.findIndex((message) => message.id === id);
     if (!id || at === -1) return false;
     this.queue.splice(at, 1);
@@ -1697,7 +1808,8 @@ export class ClaudeSession extends BaseSession {
   }
 
   async interrupt() {
-    // Stop ends the round, including messages still in line. Send now keeps that line.
+    // Stop ends the round, including messages still in line. Send now keeps that line. What was added to the turn
+    // going on and isn't read yet is handed back once the turn is over (see #steeredLeft).
     this.queue.length = 0;
     this.setWaiting(0);
     this.hurried = false;

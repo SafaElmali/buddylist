@@ -87,6 +87,9 @@ const APPROVALS = { tool: 'a permission', plan: 'a plan', instructions: 'project
 const PLAN_LIMIT_HELD =
   'Its login is at its plan limit, so it waits until the user lets it use usage credits, switches account or writes to it';
 
+/** What a sender hears of a message that went into the turn its addressee is in (see Conversations#steerNote). */
+const STEERED = ', in the turn it is in: it reads it at its next step, and what it is doing goes on';
+
 /** How much of the workers' diffs one look at a worker hands its manager, in characters. */
 export const DIFF_MAX = 40000;
 /** How much of each worker's task and last reply a look at all of them has. */
@@ -768,6 +771,8 @@ export class Managers {
       note: taggedNote(me, report, text),
       from: worker.id,
       images,
+      // Its answer goes in the worker's conversation: from a round of its own, once it is free, as the line there says.
+      steer: false,
     });
     if (!passed) {
       this.conversations.notice(worker.id, `${manager.name} couldn’t be asked: it is put away.`);
@@ -1151,9 +1156,11 @@ export class Managers {
   }
 
   /**
-   * A manager's message for one of its workers. Its window shows it at once, and its agent reads it once it
-   * is free. A worker is sent as many as the agents of a conversation take turns on one message of the user's:
-   * past that, the user is the one to hear of it, and may allow more (see allowMore).
+   * A manager's message for one of its workers. Its window shows it at once, and its agent reads it at its next step
+   * where it is at work and its session can take it into the turn going on, else once it is free (see
+   * Conversations#steerNote). An urgent one stops that turn instead (see Conversations#hurryNote). A worker is sent as
+   * many as the agents of a conversation take turns on one message of the user's: past that, the user is the one to
+   * hear of it, and may allow more (see allowMore).
    * @param {string} managerId
    * @param {string} to  the worker, by name
    * @param {string} text
@@ -1185,13 +1192,15 @@ export class Managers {
     const stopped = Boolean(this.conversations.stopped?.(worker.id));
     const atLimit = Boolean(this.conversations.atPlanLimit?.(worker.id));
     const key = `${manager.id}:${crypto.randomUUID()}`;
-    this.conversations.pass(worker.id, {
+    const passed = this.conversations.pass(worker.id, {
       // Each its own: several sent while it works are all read.
       key,
       line: `${manager.name} says: ${oneLine(said, SAID_MAX)}`,
       note: managerMessage(manager.name, said),
       from: manager.id,
       said,
+      // An urgent one stops the turn going on instead.
+      steer: !urgent,
     });
     const delivery = stopped
       ? 'stopped'
@@ -1199,9 +1208,11 @@ export class Managers {
         ? 'plan-limit'
         : urgent
           ? await this.conversations.hurryNote(worker.id, key)
-          : busy
-            ? 'waiting'
-            : 'sent';
+          : passed === 'steered'
+            ? 'steered'
+            : busy
+              ? 'waiting'
+              : 'sent';
     const timing =
       delivery === 'stopped'
         ? '. The user stopped it, so it waits until the user writes to it or sends it now'
@@ -1209,9 +1220,11 @@ export class Managers {
           ? `. ${PLAN_LIMIT_HELD}`
           : delivery === 'next-step'
             ? ', requested through Send now; delivery is at its next step after the current turn is interrupted'
-            : delivery === 'waiting'
-              ? ', and it waits until the worker is free'
-              : '';
+            : delivery === 'steered'
+              ? STEERED
+              : delivery === 'waiting'
+                ? ', and it waits until the worker is free'
+                : '';
     return (
       `${worker.name} has your message${timing}. ` +
       'You are sent its answer: carry on meanwhile, without waiting for it.'
@@ -1823,13 +1836,15 @@ export class Managers {
     const stopped = Boolean(this.conversations.stopped?.(manager.id));
     const busy = this.conversations.view(manager).status !== 'online';
     const noteKey = `${lead.id}:${approved ? 'ok' : 'own'}:${crypto.randomUUID()}`;
-    this.conversations.pass(manager.id, {
+    const passed = this.conversations.pass(manager.id, {
       key: noteKey,
       // Another team's job is handed over; a word about one of its own workers is said about it.
       line: `${lead.name} ${yours ? `says, about ${yours}` : worker ? `hands over ${worker.name}’s job` : 'says'}: ${oneLine(said, SAID_MAX)}`,
       note: leadMessage(lead.name, said, { approved, job: report, yours }),
       from: lead.id,
       said,
+      // An urgent one stops the turn going on instead.
+      steer: !urgent,
     });
     if (!approved) {
       const line = this.history.read(manager.id).findLast((entry) => entry.kind === 'notice' && entry.from === lead.id);
@@ -1846,17 +1861,21 @@ export class Managers {
       ? 'stopped'
       : urgent && this.conversations.hurryNote
         ? await this.conversations.hurryNote(manager.id, noteKey)
-        : busy
-          ? 'waiting'
-          : 'sent';
+        : passed === 'steered'
+          ? 'steered'
+          : busy
+            ? 'waiting'
+            : 'sent';
     const timing =
       delivery === 'stopped'
         ? '. The user stopped it, so it waits until the user writes to it'
         : delivery === 'next-step'
           ? ', requested through Send now; delivery is at its next step after the current turn is interrupted'
-          : delivery === 'waiting'
-            ? ', and it waits until the manager is free'
-            : '';
+          : delivery === 'steered'
+            ? STEERED
+            : delivery === 'waiting'
+              ? ', and it waits until the manager is free'
+              : '';
     return (
       `${manager.name} has your message${timing}. ` +
       (approved

@@ -2796,3 +2796,53 @@ test(
     assert.match(events.find((e) => e.type === 'text-end').text, /Synthetic reply/);
   }
 );
+
+test('a message added to the turn goes in with turn/steer, and nothing is stopped', async () => {
+  const { server, session, of } = await started();
+  assert.equal(session.steer({ text: 'Also check the coupon totals', id: 'n1' }), true);
+  assert.equal(session.waiting, 0, 'it waits in no queue');
+  await tick();
+  const [steer] = server.params('turn/steer');
+  assert.equal(steer.expectedTurnId, 'turn-1');
+  assert.equal(steer.input.at(-1).text, 'Also check the coupon totals');
+  assert.deepEqual(of('steered'), [{ type: 'steered', id: 'n1', read: true }]);
+  assert.equal(server.params('turn/interrupt').length, 0);
+  assert.equal(server.params('turn/start').length, 1, 'no turn of its own');
+});
+
+test('a message its turn ended before is handed back unread, and waits in no queue of its own', async () => {
+  const { server, session, of } = await started({
+    replies: {
+      'turn/steer': () => {
+        throw new Error('no active turn');
+      },
+    },
+  });
+  session.steer({ text: 'Also check the coupon totals', id: 'n1' });
+  await tick();
+  assert.deepEqual(of('steered'), [{ type: 'steered', id: 'n1', read: false }]);
+  assert.deepEqual(session.queuedIds, []);
+  assert.equal(server.params('turn/start').length, 1);
+});
+
+test('nothing is added to a turn without one going on, to a review, or without an id', async () => {
+  const idle = start();
+  assert.equal(idle.session.steer({ text: 'Note', id: 'n1' }), false);
+  const { server, session } = await started();
+  assert.equal(session.steer({ text: 'Note' }), false, 'without an id it can’t be followed');
+  server.notify('item/started', { item: { type: 'enteredReviewMode', id: 'r1' } });
+  assert.equal(session.steer({ text: 'Note', id: 'n1' }), false, 'a review takes no messages');
+});
+
+test('cancel takes back a message on its way into the turn only where Codex doesn’t take it', async () => {
+  let answer;
+  const { session, of } = await started({
+    replies: { 'turn/steer': () => new Promise((resolve, reject) => (answer = { resolve, reject })) },
+  });
+  session.steer({ text: 'Note', id: 'n1' });
+  await tick();
+  const cancelled = session.cancel('n1');
+  answer.reject(new Error('no active turn'));
+  assert.equal(await cancelled, true);
+  assert.deepEqual(of('steered'), [], 'taken back by the app, it is the app’s: nothing is handed back');
+});

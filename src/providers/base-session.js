@@ -81,6 +81,17 @@ export class BaseSession {
    */
   async sendNow(_id, _options = {}) {}
 
+  /**
+   * Add a message to the turn going on, for its agent to read at its next step without that turn stopping. A provider
+   * whose agents read a message only once their turn is over adds none: the message waits, as any other, where the
+   * app keeps it.
+   * @param {import('./contract.js').OutgoingMessage} _message
+   * @returns {boolean}  whether it was added
+   */
+  steer(_message) {
+    return false;
+  }
+
   get isBusy() {
     return ['connecting', 'working', 'waiting'].includes(this.state);
   }

@@ -1211,3 +1211,24 @@ test('each manager at work is under the project manager whose list has it, or el
   assert.equal('team' in cleanManager({ on: true }), false);
   assert.deepEqual(cleanManager({ team: [] }).team, []);
 });
+
+test('a project manager’s message to a manager at work goes into its turn, and that round answers it', async (t) => {
+  const app = shop(t);
+  const { reviewer, lead } = app;
+  await app.round(lead.id, 'Ready.');
+  await app.round(reviewer.id, 'Ready.');
+  const session = app.sessionOf(reviewer.id);
+  const steered = [];
+  // As a Claude Code or a Codex at work takes it: into the turn going on, read at its next step.
+  session.steer = (message) => (steered.push(message), true);
+  session.emit({ type: 'state', state: 'working' });
+  const before = session.sent.length;
+  const told = await app.tell('review manager', 'Look at the tags first.');
+  assert.match(told, /^review manager has your message, in the turn it is in: it reads it at its next step/);
+  assert.equal(session.sent.length, before, 'no turn of its own');
+  assert.match(steered[0].text, /Look at the tags first\./);
+  session.emit({ type: 'steered', id: steered[0].id, read: true });
+  assert.deepEqual(app.conversations.snapshot(reviewer.id).waitingNotes, []);
+  await app.round(reviewer.id, 'Tags first, then the cart.');
+  assert.equal(app.lines(lead.id).at(-1), 'review manager answered: Tags first, then the cart.');
+});

@@ -217,6 +217,10 @@
  * its agent reads them, whenever that changes: 0 once it has read them all, or they are gone with
  * its agent. A provider whose agents read a message as soon as it is sent says none.
  *
+ * `steered` says how a message added to the turn going on fared (see `steer` on {@link AgentSession}), by the id it was
+ * sent with: `read` once its agent read it, or not, handed back unread, as the turn ended first. A provider whose
+ * sessions add none says none.
+ *
  * `tool-result.pictures` are what a call handed the agent to look at, such as a screenshot or a
  * picture file it read, as data: URLs, for the user to see too. A provider that can't tell says none.
  *
@@ -253,6 +257,7 @@
  *   { type: 'check-ins', checkIns: import('../shared/check-ins.js').CheckIn[] } |
  *   { type: 'background', tasks: BackgroundTask[] } |
  *   { type: 'waiting', count: number } |
+ *   { type: 'steered', id: string, read: boolean } |
  *   { type: 'notice', text: string } |
  *   { type: 'model-switch', model: string | null, from?: string, by?: string, session: boolean, text?: string } |
  *   { type: 'error', message: string, notFound?: true }
@@ -326,7 +331,7 @@
  *    read: all that waited, by entry id, which the conversation's history has moved to its end. A
  *    `ids`, when available, is authoritative queue membership even before a new bubble has been
  *    drawn or received its history identity. `to`, with `ids` where guests are here: who each of them is for, by
- *    entry id, as participant ids. A session's own `waiting` is not passed on.
+ *    entry id, as participant ids. A session's own `waiting`, and its `steered`, are not passed on.
  *  - `limits` without a `speaker` is how much of the plan's limits the login the host is in has
  *    used, whenever a session in that login says so, in this conversation or another, and whenever
  *    another login is put in use. With a `speaker`, it describes that guest's login instead. `account` is the
@@ -337,7 +342,7 @@
  *    something, `replies` are a few they might send to it ("Yes, commit it"), `nextMessage` the first of
  *    them. While they haven't said anything since.
  * @typedef {(
- *   (Exclude<SessionEvent, { type: 'waiting' | 'limits' }> & { speaker: string, overall?: SessionState, doing?: import('../shared/doing.js').Now | null, entryId?: string }) |
+ *   (Exclude<SessionEvent, { type: 'waiting' | 'limits' | 'steered' }> & { speaker: string, overall?: SessionState, doing?: import('../shared/doing.js').Now | null, entryId?: string }) |
  *   { type: 'participants', participants: Participant[] } |
  *   { type: 'user-message', entry: import('../main/storage/history.js').HistoryEntry } |
  *   { type: 'notice', text: string } |
@@ -522,6 +527,13 @@
  * @property {(id?: string, options?: { signal?: AbortSignal }) => Promise<void>} sendNow  stops the turn for the selected queued message; without
  *   an id, keeps FIFO. A stale id does nothing. Aborting the signal releases the retry guard without dropping queued messages
  * @property {string[]} [queuedIds]  identities of queued messages, in dispatch order
+ * @property {(message: OutgoingMessage) => boolean} [steer]  adds a message, sent with its id, to the turn going on,
+ *   without stopping it: its agent reads it at its next step, between two tool calls, and `steered` says so. Where the
+ *   turn has no step left, its agent may read it in a turn of its own right after, before what waits for one. One its
+ *   agent didn't read as the turn ended, as when it was stopped, is handed back, and `steered` says that too: the app
+ *   has it read as any message that waits. It is in no queue meanwhile, and `cancel` takes it back unless its agent
+ *   read it. False, taking nothing, without a turn going on to add to, and from a provider whose agents read a message
+ *   only once their turn is over
  * @property {(id: string) => Promise<boolean>} [cancel]  takes back the message sent with `id` while it waits: its
  *   agent never reads it, and the turn going on goes on. Whether it was taken back: not one the agent has read
  *   since. From a provider that says `rewind` or `cancelQueued`, whose messages are sent with an id

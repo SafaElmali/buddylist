@@ -20,7 +20,7 @@ import { Doing } from '../shared/doing.js';
 import { levels, mentions, sameName } from '../shared/mentions.js';
 import { fallbackPolicy, fallbackKey, fallbackEligibility } from '../shared/fallback-policy.js';
 import { chooseFallback, inspectFallbackSession } from './fallback-recovery.js';
-import { requestRecipients } from '../shared/send-targets.js';
+import { answeringParticipants, requestRecipients } from '../shared/send-targets.js';
 import { fallbackPermissionModes, limitContinuation, readOnlyPermissionMode } from '../shared/limit-fallbacks.js';
 import { knownTodos } from '../shared/todo-handoff.js';
 import {
@@ -168,6 +168,12 @@ const keptSuggestion = (entries) => {
 const PICTURE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/;
 /** The map kept under `key`, started when there is none yet. */
 const inner = (map, key) => map.get(key) || map.set(key, new Map()).get(key);
+/**
+ * A note an agent's session has: in its queue, once Send now handed it over, or added to the turn going on. Its
+ * session says what becomes of it.
+ * @param {WaitingNote} note
+ */
+const handed = (note) => Boolean(note.session || note.turn);
 /** A picture as an agent is sent it, from a data: URL: null for none, or one bigger than an agent takes. */
 const payloadOf = (url) => {
   const [, type, data] = PICTURE_DATA.exec(url ?? '') ?? [];
@@ -249,6 +255,16 @@ export function promptView(prompt) {
  * @property {{ mediaType: string, data: string }[]} [images]  pictures of the user's that go with it (see pass)
  * @property {AgentSession} [session]  the provider's queue it is in, once Send now handed it over
  * @property {boolean} [sending]
+ * @property {SteeredInto} [turn]  the turn it was added to, until its agent reads it there (see #steerNote)
+ */
+
+/**
+ * The turn a note was added to, for its agent to read at its next step (see #steerNote).
+ * @typedef {Object} SteeredInto
+ * @property {AgentSession} session  whose turn
+ * @property {string} speaker  that session's participant
+ * @property {{ key: string, text: string, images: { mediaType: string, data: string }[] }[]} [riders]  quiet news that
+ *   went with it (see `quiet` in pass)
  */
 
 /**
@@ -2404,6 +2420,8 @@ export class Conversations {
    */
   async #dropNote(contactId, entryId, note) {
     if (note.sending) return false;
+    // Added to the turn going on: taken back from it first, unless its agent read it meanwhile.
+    if (note.turn && !(await this.#unsteer(contactId, entryId, note))) return false;
     if (note.session) {
       // Remove it from tracking before the provider emits its smaller queue: cancellation is no delivery.
       this.#waitingNotes.get(contactId).delete(entryId);
@@ -2453,7 +2471,7 @@ export class Conversations {
     if (!note) return false;
     this.#notesAside.get(contactId).delete(entryId);
     const { key, line, text, from, said, images } = note;
-    if (!this.pass(contactId, { key, line, note: text, from, said, images })) return false;
+    if (!this.pass(contactId, { key, line, note: text, from, said, images, steer: false })) return false;
     this.managing.notePutBack?.(contactId, note);
     return true;
   }
@@ -4932,9 +4950,12 @@ export class Conversations {
    *   it starts nobody, and is read with the next note that does
    * @param {{ mediaType: string, data: string }[]} [what.images]  pictures the user sent with what the note passes on,
    *   such as a message that tagged a manager: they go with the note
-   * @returns {boolean}  whether it was passed on: nothing is, to a contact that is gone or archived
+   * @param {boolean} [what.steer]  with `from`: one passed while its agent is at work goes into the turn going on, for
+   *   it to read at its next step (see #steerNote). False for one that waits for its agent to be free all the same
+   * @returns {boolean | 'steered'}  whether it was passed on: nothing is, to a contact that is gone or archived.
+   *   'steered' where it went into the turn going on
    */
-  pass(contactId, { key, line, note, from, said, quiet = false, images = [] }) {
+  pass(contactId, { key, line, note, from, said, quiet = false, images = [], steer = true }) {
     const contact = this.store.getContact(contactId);
     if (!contact || contact.archived) return false;
     const entry =
@@ -4952,7 +4973,7 @@ export class Conversations {
     // independent message: keep its identity until delivery, without letting an older bubble replay it.
     let replaced = false;
     for (const [id, pending] of this.#waitingNotes.get(contactId) ?? []) {
-      if (pending.key !== key || pending.session) continue;
+      if (pending.key !== key || handed(pending)) continue;
       this.#waitingNotes.get(contactId).delete(id);
       this.#groups.get(contactId)?.turns.cancelNote(id);
       replaced = true;
@@ -4966,9 +4987,127 @@ export class Conversations {
         ...(said && { said }),
         ...(images.length && { images }),
       });
+    let steered = false;
     if (['idle', 'offline'].includes(this.#state(contactId))) this.#readNotes(contactId);
+    else if (from && steer) steered = this.#steerNote(contactId, entry.id);
     if (from || replaced) this.#tellWaitingNotes(contactId);
+    return steered ? 'steered' : true;
+  }
+
+  /**
+   * A note passed while the agent that reads it is at work goes into its turn: its session hands it to the agent at its
+   * next step, and what the agent is doing goes on (see `steer` in the contract). It stays in the tray until the agent
+   * reads it, where its line then goes, and the round that reads it answers it (see #steeredHeard). Only into a turn
+   * of the agent that would read it once free (see answeringParticipants), one it was given to answer: an effort
+   * check, a slash command or a manager's brief to a guest leaves it for a turn that can act on it. Not where notes
+   * wait for the user (see #notesHeld), nor from a provider that can't add to a turn: it waits for the agent to be
+   * free then, as it always did. The quiet news that waits goes with it (see `quiet` in pass).
+   * @param {string} hostId
+   * @param {string} id  its line
+   * @returns {boolean}  whether it went
+   */
+  #steerNote(hostId, id) {
+    const note = this.#waitingNotes.get(hostId)?.get(id);
+    if (!note || this.#stoppedManagers.has(hostId) || this.#atPlanLimit.has(hostId)) return false;
+    const group = this.#group(hostId);
+    let speaker = hostId;
+    if (group) {
+      const [next] = group.turns.held ? [] : answeringParticipants(this.participants(hostId), group.turns.order);
+      const turn = next && group.turns.turnOf(next.id);
+      if (!turn || turn.check || turn.command || turn.brief) return false;
+      speaker = next.id;
+    }
+    const session = this.#sessions.get(hostId)?.get(speaker);
+    const quiet = [...(this.#quietNotes.get(hostId) ?? [])];
+    const riders = quiet.flatMap((key) => {
+      const news = this.#notes.get(hostId)?.get(key);
+      return news ? [{ key, ...news }] : [];
+    });
+    const steered = session?.steer?.({
+      // In the order they came, as the notes that wait are read (see #takeNotes).
+      text: [...riders.map((rider) => rider.text), note.text].join('\n\n'),
+      images: [...riders.flatMap((rider) => rider.images), ...(note.images ?? [])],
+      id,
+    });
+    if (!steered) return false;
+    for (const { key } of riders) this.withdraw(hostId, key);
+    this.#notes.get(hostId)?.delete(note.key);
+    note.turn = { session, speaker, ...(riders.length && { riders }) };
     return true;
+  }
+
+  /**
+   * A note added to a turn whose agent didn't read it waits where the app keeps notes again, with the news that went
+   * with it, as any note that waits: for the agent to be free, or for the user (see #notesHeld).
+   * @param {string} hostId
+   * @param {WaitingNote} note
+   */
+  #steeredBack(hostId, note) {
+    for (const { key, text, images } of note.turn?.riders ?? []) {
+      this.pass(hostId, { key, line: '', note: text, images, quiet: true });
+    }
+    inner(this.#notes, hostId).set(note.key, { text: note.text, images: note.images ?? [] });
+    delete note.turn;
+  }
+
+  /**
+   * A note added to the turn going on is taken back from it before its agent read it: to drop or edit (see #dropNote),
+   * or for Send now to give it a turn of its own (see #sendNoteNow).
+   * @param {string} hostId
+   * @param {string} id
+   * @param {WaitingNote} note
+   * @returns {Promise<boolean>}  whether it was taken back: not one its agent read meanwhile
+   */
+  async #unsteer(hostId, id, note) {
+    // Nothing else is done with it meanwhile: its session may still say it was read.
+    note.sending = true;
+    let taken = false;
+    try {
+      taken = Boolean(await note.turn?.session.cancel?.(id));
+    } catch {
+      // Its agent is gone: it read the note, or the note waits again once that is known (see #syncWaitingNotes).
+    } finally {
+      note.sending = false;
+    }
+    if (taken) this.#steeredBack(hostId, note);
+    return taken;
+  }
+
+  /**
+   * A session says how a note added to its agent's turn fared (see #steerNote). One read leaves the tray, and its line
+   * goes down to where it was read, after what its agent did meanwhile, as a message of yours that waited does (see
+   * #tellWaiting): the round that read it answers it. One handed back unread, as the turn ended or was stopped first,
+   * waits again as any note: for its agent to be free, or for the user (see #notesHeld).
+   * @param {string} hostId
+   * @param {string} speaker
+   * @param {{ id: string, read: boolean }} steered
+   */
+  #steeredHeard(hostId, speaker, { id, read }) {
+    const note = this.#waitingNotes.get(hostId)?.get(id);
+    if (note?.turn?.speaker !== speaker) return;
+    if (!read) {
+      this.#steeredBack(hostId, note);
+      this.#tellWaitingNotes(hostId);
+      if (['idle', 'offline'].includes(this.#state(hostId))) this.#readNotes(hostId);
+      return;
+    }
+    this.#waitingNotes.get(hostId).delete(id);
+    this.#markRead(hostId, [note.key, ...(note.turn.riders ?? []).map((rider) => rider.key)], speaker);
+    this.#groups.get(hostId)?.relay.moving(this.history.read(hostId), [id]);
+    this.history.moveToEnd(hostId, [id]);
+    this.#tellWaitingNotes(hostId, [id]);
+  }
+
+  /**
+   * Its agent read these notes, by key: the round going on answers them. Its host's reading them makes what it says
+   * to them no news for the conversation above (see #reportBack); a guest answers them in a turn of its own.
+   * @param {string} hostId
+   * @param {string[]} keys
+   * @param {string} reader  the participant that read them
+   */
+  #markRead(hostId, keys, reader) {
+    if (reader === hostId) this.#noted.add(hostId);
+    this.#read.set(hostId, [...(this.#read.get(hostId) ?? []), ...keys]);
   }
 
   /**
@@ -5011,7 +5150,7 @@ export class Conversations {
    * @returns {'paused' | 'plan-limit' | 'stopped' | undefined}
    */
   #notesHeld(hostId) {
-    if (![...(this.#waitingNotes.get(hostId)?.values() ?? [])].some((note) => !note.session)) return undefined;
+    if (![...(this.#waitingNotes.get(hostId)?.values() ?? [])].some((note) => !handed(note))) return undefined;
     if (this.#nobodyAnswers(hostId)) return 'paused';
     if (this.#atPlanLimit.has(hostId)) return 'plan-limit';
     return this.stopped(hostId) ? 'stopped' : undefined;
@@ -5038,7 +5177,12 @@ export class Conversations {
     return entry ? this.sendNow(hostId, entry[0], { acknowledgeNote: true }) : 'sent';
   }
 
-  #tellWaitingNotes(hostId) {
+  /**
+   * @param {string} hostId
+   * @param {string[]} [moved]  notes read in a turn they were added to, by id: their lines go to where they were read,
+   *   as the conversation's history has them
+   */
+  #tellWaitingNotes(hostId, moved = []) {
     const held = this.#notesHeld(hostId);
     this.#notesTold.set(hostId, held);
     this.chats.send(hostId, {
@@ -5046,18 +5190,26 @@ export class Conversations {
       ids: [...(this.#waitingNotes.get(hostId)?.keys() ?? [])],
       // Why they wait for you, where they do: the window says so, and what lets them go.
       ...(held && { held }),
+      ...(moved.length && { moved }),
     });
     this.#sendingNow.get(hostId)?.check();
   }
 
-  /** Only a note removed from the provider's queue belongs to its next answer. */
+  /**
+   * Only a note removed from the provider's queue belongs to its next answer. One added to a turn is in no queue: its
+   * session says how it fared (see #steeredHeard), unless that session is gone, when it waits again.
+   */
   #syncWaitingNotes(hostId) {
     let changed = false;
     for (const [id, note] of this.#waitingNotes.get(hostId) ?? []) {
-      if (!note.session || note.sending || note.session.queuedIds?.includes(id)) continue;
+      if (note.sending) continue;
+      if (note.turn && this.#sessions.get(hostId)?.get(note.turn.speaker) !== note.turn.session) {
+        this.#steeredBack(hostId, note);
+        changed = true;
+      }
+      if (!note.session || note.session.queuedIds?.includes(id)) continue;
       this.#waitingNotes.get(hostId).delete(id);
-      this.#noted.add(hostId);
-      this.#read.set(hostId, [...(this.#read.get(hostId) ?? []), note.key]);
+      this.#markRead(hostId, [note.key], hostId);
       changed = true;
     }
     if (changed) this.#tellWaitingNotes(hostId);
@@ -5066,6 +5218,9 @@ export class Conversations {
   async #sendNoteNow(hostId, entryId, signal) {
     const note = this.#waitingNotes.get(hostId)?.get(entryId);
     if (!note || note.sending) return 'waiting';
+    // Added to the turn going on: taken back from it, to have a turn of its own now. One its agent read meanwhile is read.
+    if (note.turn && !(await this.#unsteer(hostId, entryId, note))) return 'next-step';
+    if (signal.aborted) return 'waiting';
     // A note handed to a provider keeps that owner even if a guest joins meanwhile.
     if (note.session) {
       await note.session.sendNow(entryId, { signal });
@@ -5076,8 +5231,7 @@ export class Conversations {
     }
     const group = this.#group(hostId);
     if (group) {
-      const active = inAnswerOrder(this.participants(hostId), group.turns.order).filter((agent) => !agent.paused);
-      const next = active.find((agent) => !agent.afterChanges) ?? active[0];
+      const [next] = answeringParticipants(this.participants(hostId), group.turns.order);
       if (!next) return 'paused';
       if (!group.turns.noteNow(next.id, entryId)) return 'waiting';
       const speaking = group.turns.hurry();
@@ -5124,7 +5278,7 @@ export class Conversations {
   #readNotes(hostId) {
     // Send now may report idle while its interrupted turn is still unwinding. The selected note
     // already belongs to the provider's queue; ordinary notes must not pass it or lose their identity.
-    if ([...(this.#waitingNotes.get(hostId)?.values() ?? [])].some((note) => note.session)) return;
+    if ([...(this.#waitingNotes.get(hostId)?.values() ?? [])].some(handed)) return;
     if (this.#stoppedManagers.has(hostId) || this.#atPlanLimit.has(hostId)) return;
     const notes = this.#notes.get(hostId);
     const quiet = this.#quietNotes.get(hostId);
@@ -5133,8 +5287,7 @@ export class Conversations {
     if (![...(notes?.keys() ?? [])].some((key) => !quiet?.has(key)) || !host || host.archived) return;
     const group = this.#group(hostId);
     if (group) {
-      const active = inAnswerOrder(this.participants(hostId), group.turns.order).filter((agent) => !agent.paused);
-      const next = active.find((agent) => !agent.afterChanges) ?? active[0];
+      const [next] = answeringParticipants(this.participants(hostId), group.turns.order);
       if (next && group.turns.readNotes(next.id)) this.#nextTurn(hostId);
       return;
     }
@@ -5163,11 +5316,10 @@ export class Conversations {
       this.#quietNotes.get(hostId)?.delete(key);
     }
     for (const [id, note] of this.#waitingNotes.get(hostId) ?? []) {
-      if (!note.session && taken.has(note.key)) this.#waitingNotes.get(hostId).delete(id);
+      if (!handed(note) && taken.has(note.key)) this.#waitingNotes.get(hostId).delete(id);
     }
     this.#tellWaitingNotes(hostId);
-    if (speaker === hostId) this.#noted.add(hostId);
-    this.#read.set(hostId, [...(this.#read.get(hostId) ?? []), ...taken.keys()]);
+    this.#markRead(hostId, [...taken.keys()], speaker);
     return {
       text: [...taken.values()].map((note) => note.text).join('\n\n'),
       images: [...taken.values()].flatMap((note) => note.images),
@@ -5486,6 +5638,9 @@ export class Conversations {
       case 'notice':
         this.history.append(hostId, { kind: 'notice', text: event.text, ...by });
         break;
+      case 'steered':
+        this.#steeredHeard(hostId, speaker, event);
+        break;
       case 'model-switch': {
         // It answers with another model than the one it was given, until it is given one again: whoever looks at
         // what it answers with sees that one.
@@ -5521,7 +5676,7 @@ export class Conversations {
     }
     // A window follows each participant by `speaker`, and the conversation as a whole by `overall`.
     // How many messages wait it is told for the conversation as one, below, and the limits each window on the login, above.
-    if (event.type !== 'waiting' && event.type !== 'limits' && event.type !== 'model-switch') {
+    if (!['waiting', 'limits', 'model-switch', 'steered'].includes(event.type)) {
       this.chats.send(hostId, {
         ...event,
         ...(event.type === 'state' && { overall: this.#state(hostId) }),

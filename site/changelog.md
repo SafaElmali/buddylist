@@ -11,6 +11,10 @@ its release is published. Write the notes first; `node scripts/release.js prepar
 version into package.json and package-lock.json in the release prep PR.
 -->
 
+## v0.7.16
+
+- **A manager’s message reaches a busy worker at its next step** — A manager’s message to a worker at work waited in the tray until the worker’s whole turn was over. Now a Claude or Codex worker reads it at its next step, between two tool calls, without stopping what it is doing: a long command it is running goes on to the end, and it acts on the message in the same turn. The message shows in the conversation where it was read, and the worker’s answer from that turn goes back to the manager. A project manager’s message to a manager, and a worker’s news for its manager, arrive the same way. An urgent message still stops the turn, and Gemini, OpenCode, Hermes and Grok still read it once they are free.
+
 ## v0.7.15 — 2026-11-24
 
 - **Pick the managers a project manager oversees, and add more than one** — A project had one project manager, over all of its managers. Now tick the ones it oversees under **Oversees** when you add it, or later with **Assign managers...** in its right-click or **Team** menu. **Add another project manager...** adds one more, such as one over the release and review managers and one over the docs and api managers. A manager is under one project manager at most, and each project manager messages, looks at and hears from its own managers alone. A project manager you already have keeps overseeing all of its project’s managers, and the ones you add later.
