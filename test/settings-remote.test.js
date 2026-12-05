@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Element, page } from './fixtures/dom.js';
+import { formatTime } from '../src/renderer/lib/format.js';
 
 /** What the page asks of the main process, answered as each test sets it up. */
 let answers = {};
@@ -626,30 +627,41 @@ test('set up, the top says which phone last reached this Mac, and when', async (
 });
 
 test('two of the same phone are told apart: when each paired, when it signs out unused, and failing notifications', async (t) => {
-  const day = 86_400_000;
+  // Saturday 5 December 2026 at noon, wherever the tests run: one phone signs out next year, so its date says the year.
+  const at = (...date) => new Date(...date).getTime();
+  t.mock.timers.enable({ apis: ['Date'], now: at(2026, 11, 5, 12, 0) });
+  const first = { createdAt: at(2026, 11, 5, 11, 59), expiresAt: at(2027, 0, 4, 12, 0) };
+  const second = { createdAt: at(2026, 11, 4, 12, 0), expiresAt: at(2026, 11, 25, 12, 0) };
   const { node } = await open(
     t,
     setUp({
       devices: [
-        iphone({ id: 'd1', name: 'iPhone · Safari', createdAt: Date.now() - 60_000, expiresAt: Date.now() + 30 * day }),
+        iphone({ id: 'd1', name: 'iPhone · Safari', ...first }),
         iphone({
           id: 'd2',
           name: 'iPhone · Safari',
           connected: false,
-          createdAt: Date.now() - day,
-          expiresAt: Date.now() + 20 * day,
+          ...second,
           pushFailure: { at: Date.now(), reason: 'The push service refused it (500).' },
         }),
       ],
     })
   );
-  const [first, second] = node.querySelectorAll('.remote-device').map(words);
-  assert.match(first, /Paired today \d{1,2}:\d\d/);
-  assert.match(second, /Paired yesterday \d{1,2}:\d\d/);
-  for (const row of [first, second]) assert.match(row, /signs out \S+ \S+ \d{1,2}:\d\d.* unless used/);
-  assert.match(first, /notifications on/);
-  assert.match(second, /notifications failing: The push service refused it \(500\)/);
-  assert.notEqual(first, second);
+  const time = (ts) => formatTime(ts).replace(/\s+/g, ' ');
+  const rows = node.querySelectorAll('.remote-device');
+  const [one, two] = rows.map((row) => words(row.querySelector('.remote-device-when')));
+  assert.equal(
+    one,
+    `Paired today ${time(first.createdAt)} · signs out Jan 4, 2027 ${time(first.expiresAt)} unless used`
+  );
+  assert.equal(
+    two,
+    `Paired yesterday ${time(second.createdAt)} · signs out Dec 25 ${time(second.expiresAt)} unless used`
+  );
+  const [firstRow, secondRow] = rows.map(words);
+  assert.match(firstRow, /notifications on/);
+  assert.match(secondRow, /notifications failing: The push service refused it \(500\)/);
+  assert.notEqual(firstRow, secondRow);
 });
 
 test('a code shown keeps its QR code, expiry and how-to in view; the first one says how to pair the Home Screen copy', async (t) => {
