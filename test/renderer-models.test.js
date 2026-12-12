@@ -15,7 +15,8 @@ globalThis.window = {
     },
   },
 };
-const { askModels, askingModels, modelsOf } = await import('../src/renderer/contacts/models.js');
+const { askModels, askModelsOpening, askingModels, modelsOf, setModelSettings } =
+  await import('../src/renderer/contacts/models.js');
 const usual = (provider, folder) => modelsOf(provider, folder).catalog.find((m) => m.default)?.id;
 
 test('folder lists stay separate, share in-flight requests, and refresh on the next visit', async () => {
@@ -82,4 +83,36 @@ test('asking that fails keeps the list the service last gave', async () => {
   await assert.rejects(askModels(codex), /took too long/);
   assert.equal(usual(codex), 'gpt-6.1-terra');
   assert.equal(askingModels(codex), undefined, 'and it is asked again the next time');
+});
+
+test('a list of one service’s models that opens asks the app each time; one that goes by the folder, while asked', async () => {
+  reply = async () => [{ id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol', default: true }];
+  const before = calls.length;
+  await askModelsOpening(codex, '/project');
+  await askModelsOpening(codex);
+  assert.deepEqual(calls.slice(before), [['codex'], ['codex']], 'the app says whether its list is old');
+  assert.equal(askModelsOpening(claude, '/project'), undefined, 'not asked again as it opens: that starts it');
+  let finish;
+  reply = () => new Promise((resolve) => (finish = resolve));
+  const asking = askModels(claude, '/project');
+  assert.equal(askModelsOpening(claude, '/project'), asking, 'the asking going on, as its form opens');
+  finish([]);
+  await asking;
+});
+
+test('a model the service lists that came out since the models were ticked is offered with them', async () => {
+  setModelSettings({
+    models: { codex: ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra'] },
+    modelsSeen: { codex: ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-sol'] },
+  });
+  reply = async () =>
+    ['gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol'].map((id) => ({ id, label: id }));
+  await askModels(codex);
+  assert.deepEqual(modelsOf(codex).shown, ['gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra']);
+  setModelSettings({
+    models: { codex: ['gpt-6.1-sol'] },
+    modelsSeen: { codex: ['gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol'] },
+  });
+  assert.deepEqual(modelsOf(codex).shown, ['gpt-6.1-sol'], 'until it is unticked');
+  setModelSettings({});
 });

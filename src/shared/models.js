@@ -6,10 +6,14 @@
  * @typedef {import('../providers/contract.js').ProviderDescriptor} ProviderDescriptor
  * @typedef {import('../providers/contract.js').ModelOption} ModelOption
  * @typedef {Record<string, string[]>} ShownModels  provider id → the ids of the models offered for it
+ * @typedef {Record<string, string[]>} SeenModels  provider id → the ids of the models its Models dialog listed as
+ *   the ones offered were chosen: one it lists that isn't among them came out since
  */
 
 // What one service can have saved: plenty for a list that is picked from by hand.
 const MOST_MODELS = 60;
+// And as listed when they were chosen: every model a long list has. One left out would come back as new.
+const MOST_SEEN = 2000;
 const LONGEST_ID = 200;
 
 /** How long a service's list of its models is taken as it is: a new model can come out while the app runs. */
@@ -28,38 +32,62 @@ export function modelCatalog(provider, reported) {
 }
 
 /**
- * The models offered for a service: the ones ticked in its Models dialog, or its
- * built-in ones until then. The default is always offered, and is not among them.
+ * The models offered for a service: the ones ticked in its Models dialog, or its built-in ones until then. The default
+ * is always offered, and is not among them. A model the service lists that came out since they were ticked is offered
+ * too, until it is unticked there: the dialog didn't list it then. Where nothing says what it listed, as for a
+ * service whose list was ticked before that was kept with no built-in models to go by (see the store), none is new.
  * @param {ProviderDescriptor} provider
- * @param {{ models?: ShownModels }} [settings]
- * @returns {string[]} their ids
+ * @param {{ models?: ShownModels, modelsSeen?: SeenModels }} [settings]
+ * @param {ModelOption[] | null} [reported]  the service's own list: built-in models it hasn't said it has are none new
+ * @returns {string[]} their ids: in the order the service lists them where it lists one that is new, with any
+ *   it doesn't list after them
  */
-export function shownModelIds(provider, settings) {
-  return (
-    settings?.models?.[provider.id] || provider.modelSuggestions.filter((model) => model.id).map((model) => model.id)
-  );
+export function shownModelIds(provider, settings, reported = null) {
+  const ticked = settings?.models?.[provider.id];
+  if (!ticked) return provider.modelSuggestions.filter((model) => model.id).map((model) => model.id);
+  const seenThen = settings?.modelsSeen?.[provider.id] ?? [];
+  if (!seenThen.length) return ticked;
+  const seen = new Set([...ticked, ...seenThen]);
+  const listed = (reported || []).map((model) => model.id).filter(Boolean);
+  const fresh = listed.filter((id) => !seen.has(id));
+  if (!fresh.length) return ticked;
+  const offered = new Set([...ticked, ...fresh]);
+  return [...listed.filter((id) => offered.has(id)), ...ticked.filter((id) => !listed.includes(id))];
 }
 
+/** Model ids as a window sent them, checked: trimmed, once each, in the order they came, and at most `most`. */
+const cleanIds = (ids, most) =>
+  [
+    ...new Set(
+      ids
+        .filter((model) => typeof model === 'string')
+        .map((model) => model.trim())
+        .filter((model) => model && model.length <= LONGEST_ID)
+    ),
+  ].slice(0, most);
+
 /**
- * The models a window asked to offer, checked: that part of a settings patch.
- * @param {{ models?: unknown } | null | undefined} patch
- * @param {{ models?: ShownModels }} settings  as they are now: a service the patch leaves out keeps its models
+ * The models a window asked to offer, checked: that part of a settings patch. With them, the ones its Models dialog
+ * listed as they were chosen (see shownModelIds). Chosen without those, a service has none kept.
+ * @param {{ models?: unknown, modelsSeen?: unknown } | null | undefined} patch
+ * @param {{ models?: ShownModels, modelsSeen?: SeenModels }} settings  as they are now: a service the patch leaves
+ *   out keeps its models
  * @param {ProviderDescriptor[]} providers
- * @returns {{ models?: ShownModels }}
+ * @returns {{ models?: ShownModels, modelsSeen?: SeenModels }}
  */
 export function cleanModelSettings(patch, settings, providers) {
   const asked = patch?.models;
   if (!asked || typeof asked !== 'object') return {};
   const models = { ...settings.models };
+  const seen = { ...settings.modelsSeen };
   for (const { id } of providers) {
     if (!Array.isArray(asked[id])) continue;
-    const ids = asked[id]
-      .filter((model) => typeof model === 'string')
-      .map((model) => model.trim())
-      .filter((model) => model && model.length <= LONGEST_ID);
-    models[id] = [...new Set(ids)].slice(0, MOST_MODELS);
+    models[id] = cleanIds(asked[id], MOST_MODELS);
+    const listed = patch.modelsSeen?.[id];
+    if (Array.isArray(listed)) seen[id] = cleanIds(listed, MOST_SEEN);
+    else delete seen[id];
   }
-  return { models };
+  return { models, modelsSeen: seen };
 }
 
 // ---- which model and effort level someone answers with ---------------------------------------

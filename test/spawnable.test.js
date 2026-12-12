@@ -4,7 +4,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { executablePath, spawnable } from '../src/providers/spawnable.js';
+import { executablePath, programStamp, spawnable } from '../src/providers/spawnable.js';
+import { tempDir } from './fixtures/temp-dir.js';
+import { NOT_ON_WINDOWS } from './fixtures/windows.js';
 
 const NPM = 'C:\\Users\\Ann Lee\\AppData\\Roaming\\npm';
 const CMD = 'C:\\WINDOWS\\system32\\cmd.exe';
@@ -247,4 +249,56 @@ test('the reported executable follows PATH order and the Windows batch-file reso
   const exists = (file) => ['/first/codex', '/second/codex'].includes(file);
   assert.equal(executablePath('codex', { env, exists, platform: 'darwin' }), '/first/codex');
   assert.equal(executablePath('/second/codex', { env, exists, platform: 'darwin' }), '/second/codex');
+});
+
+// ---- telling one install of a program from the next --------------------------------------------
+
+/** A folder on a made-up PATH, with a program in it, as a launcher that says which version it runs. */
+function installed(version) {
+  const dir = tempDir('stamp-');
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  const write = (file, text) => {
+    fs.writeFileSync(file, `#!/bin/sh\necho ${text}\n`);
+    fs.chmodSync(file, 0o755);
+  };
+  write(path.join(bin, 'agent'), version);
+  return { dir, bin, env: { PATH: `/nowhere:${bin}` }, write };
+}
+
+test('a program written again, or put in place of the one before, is another install', NOT_ON_WINDOWS, () => {
+  const { bin, env, write } = installed('0.173.0');
+  const file = path.join(bin, 'agent');
+  const before = programStamp('agent', { env });
+  assert.equal(programStamp('agent', { env }), before, 'the same while nothing changed');
+  assert.ok(before.startsWith(`${fs.realpathSync(file)}\n`), 'named after the file it really is');
+  // As pnpm writes its launcher anew: the same file and size, written later. (The time is set: a file system's clock
+  // can be too coarse to tell two writes apart.)
+  write(file, '0.177.3');
+  const later = new Date(fs.statSync(file).mtimeMs + 60000);
+  fs.utimesSync(file, later, later);
+  const rewritten = programStamp('agent', { env });
+  assert.notEqual(rewritten, before);
+  // As npm puts a new folder in place of the old one: another file, though its size and time may be the same.
+  const next = path.join(bin, 'agent.next');
+  write(next, '0.177.4');
+  fs.utimesSync(next, later, later);
+  fs.renameSync(next, file);
+  assert.notEqual(programStamp('agent', { env }), rewritten);
+});
+
+test('a link moved to another version is another install, and a program that is gone has none', NOT_ON_WINDOWS, () => {
+  const old = installed('0.173.0');
+  const now = installed('0.177.3');
+  const links = tempDir('stamp-links-');
+  const link = path.join(links, 'agent');
+  fs.symlinkSync(path.join(old.bin, 'agent'), link);
+  const env = { PATH: links };
+  const before = programStamp('agent', { env });
+  fs.unlinkSync(link);
+  fs.symlinkSync(path.join(now.bin, 'agent'), link);
+  assert.notEqual(programStamp('agent', { env }), before);
+  assert.ok(programStamp('agent', { env }).startsWith(fs.realpathSync(path.join(now.bin, 'agent'))));
+  assert.equal(programStamp(link, { env: {} }), programStamp('agent', { env }), 'a path is that file');
+  assert.equal(programStamp('agent', { env: { PATH: '/nowhere' } }), '');
 });

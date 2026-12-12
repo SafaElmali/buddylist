@@ -5,6 +5,7 @@ import { appToolBridge, appToolInstructions } from '../app-tool-bridge.js';
 import { BaseSession, CHAT_INSTRUCTIONS, truncateOutput } from '../base-session.js';
 import { offlineText } from '../offline.js';
 import { closedEvent, reloadPathIfMissing } from '../json-rpc.js';
+import { programStamp } from '../spawnable.js';
 import { CLIENT_INFO, connectAppServer } from './rpc.js';
 import { commandRequest, patchRequest, permissionsRequest, planActivity, toResult, toTools } from './activity.js';
 import { descriptor } from './descriptor.js';
@@ -106,6 +107,8 @@ export class CodexSession extends BaseSession {
     /** What Codex is told of the project's AGENTS.md, where it doesn't read them itself. */
     this.agentsInstructions = '';
     this.rpc = null;
+    /** The install of the Codex CLI the app server was started from (see programStamp): '' before it was. */
+    this.program = '';
     /** @type {Promise<boolean> | null} whether the thread is ready for messages */
     this.opening = null;
     this.threadId = null;
@@ -186,6 +189,7 @@ export class CodexSession extends BaseSession {
     const generation = this.generation;
     await reloadPathIfMissing(this.cliPath, this.env, this.reloadPath);
     if (generation !== this.generation) throw new Error('Session closed.');
+    this.program = this.#programNow();
     if (this.appTools.length) {
       const bridge = await appToolBridge(this, this.appTools, () => this.#neverAsks());
       if (generation !== this.generation) {
@@ -950,6 +954,7 @@ export class CodexSession extends BaseSession {
    * @param {() => [method: string, params: object]} request  what to ask for, once the thread is open
    */
   async #startTurn(request) {
+    this.#leaveOldProgram();
     const { stops, generation } = this;
     this.starting += 1;
     const opened = await this.#open();
@@ -985,6 +990,22 @@ export class CodexSession extends BaseSession {
         this.setState('idle');
       }
     }
+  }
+
+  /** The install of the Codex CLI there is now, on the PATH the session starts it with. */
+  #programNow() {
+    return programStamp(this.cliPath, { env: { ...process.env, ...this.env } });
+  }
+
+  /**
+   * Between turns, an app server whose Codex was updated since it started is stopped, for the turn to start it again
+   * from the new one, on the same thread: the install before can't run, nor list, the models that came out with the
+   * new one. One that is gone is kept to: it still runs.
+   */
+  #leaveOldProgram() {
+    if (!this.rpc || this.state !== 'idle' || this.turnId) return;
+    const now = this.#programNow();
+    if (now && now !== this.program) this.#resetConnection()?.close();
   }
 
   /**

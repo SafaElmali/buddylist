@@ -57,6 +57,17 @@ export function askModels(provider, folder) {
 }
 
 /**
+ * Asks a service again as a list of its models opens. The app gives the list it has at once, unless that has grown
+ * old or came from another install of the service's program (see providers.models). One whose list goes by the
+ * folder is asked as its form opens, which starts it: the asking going on then is given.
+ * @param {ProviderDescriptor} provider
+ * @param {string} [folder]  as for askModels
+ * @returns {Promise<ModelOption[] | null> | undefined}
+ */
+export const askModelsOpening = (provider, folder) =>
+  byFolder(provider, folder) ? askingModels(provider, folder) : askModels(provider, folder);
+
+/**
  * The asking for a service's models going on now, as askModels started it: undefined where none is.
  * @param {ProviderDescriptor} provider
  * @param {string} [folder]  as for askModels
@@ -71,10 +82,8 @@ export const askingModels = (provider, folder) =>
  * @param {string} [folder]  as for askModels
  * @returns {{ catalog: ModelOption[], shown: string[] }}
  */
-export const modelsOf = (provider, folder) => ({
-  catalog: modelCatalog(
-    provider,
-    (folder !== undefined && reportedIn.get(inFolder(provider, folder))) || reported.get(provider.id)
-  ),
-  shown: shownModelIds(provider, settings),
-});
+export function modelsOf(provider, folder) {
+  const said = (folder !== undefined && reportedIn.get(inFolder(provider, folder))) || reported.get(provider.id);
+  // Where it lists one that came out since the models were chosen, that one is offered too.
+  return { catalog: modelCatalog(provider, said), shown: shownModelIds(provider, settings, said) };
+}

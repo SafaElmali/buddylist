@@ -170,7 +170,7 @@ Deleting a contact never touches the folder it was added from. Its worktree stay
 **Models.** The **Model** list in **Add a Contact** and **Edit contact...** starts with a few models for the service, and **Default**, which leaves the choice to the service's own settings:
 
 - Type in the list to find any model the service has, or to use one by its exact name.
-- **Add models...** at the bottom opens the service's own list. Tick the models you want to choose from; the list keeps them for every contact of that service.
+- **Add models...** at the bottom opens the service's own list. Tick the models you want to choose from; the list keeps them for every contact of that service. A model the service lists later, one that came out since, is offered too, ticked, until you untick it there. Models you ticked before buddylist kept what the list had: a Codex model that wasn't in its built-in list then counts as new.
 
 Claude, Codex, OpenCode and Grok are asked for their lists as you open the dialog, so new models show up by themselves. No message is sent for that. OpenCode lists its models as `provider/model`, for each provider you set up in it, and its own free ones. Gemini and Hermes can't be asked this way: Gemini offers its usual models, and a Hermes model is typed as `provider:model`. A service with no models to list says why in **Add models...**: say, that its program isn't installed, and what to do about it.
 

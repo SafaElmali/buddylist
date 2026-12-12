@@ -14,7 +14,10 @@ import {
 /** @typedef {import('../../providers/contract.js').Participant} Participant */
 /** @typedef {import('../../providers/contract.js').ModelOption} ModelOption */
 /** @typedef {import('../lib/menu.js').MenuItem} MenuItem */
-/** @typedef {{ catalog: ModelOption[], shown: string[] }} Models  every model known, and the ids of the ones to offer */
+/**
+ * @typedef {{ catalog: ModelOption[], shown: string[], session?: boolean }} Models  every model known, and the ids of
+ *   the ones to offer. `session`: the list a session said, which is offered whole: none of it is chosen to offer
+ */
 
 /**
  * The models someone can be given: the ones its session said it has, from a
@@ -27,7 +30,7 @@ import {
 export function modelsFor(who, known) {
   if (!who.models.length) return known;
   // A session's list is offered whole: it is what can be set there, and there is no choosing from it.
-  return { catalog: modelCatalog(who.provider, who.models), shown: who.models.map((model) => model.id) };
+  return { catalog: modelCatalog(who.provider, who.models), shown: who.models.map((model) => model.id), session: true };
 }
 
 /**

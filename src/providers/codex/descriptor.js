@@ -28,11 +28,27 @@ export const descriptor = {
   // As Codex listed them when this was written. It says what it has now when it is asked.
   modelSuggestions: [
     { id: '', label: 'Default', hint: 'From your Codex settings' },
-    { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', hint: 'Latest workhorse model for coding and everyday work' },
-    { id: 'gpt-6-astra', label: 'GPT-6-Astra', hint: 'Frontier intelligence for the most demanding work' },
-    { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', hint: 'GPT-6.1 Terra Codex model' },
-    { id: 'gpt-6-sol', label: 'GPT-6-Sol', hint: 'Previous generation workhorse model' },
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', hint: 'Our most capable and intuitive model' },
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol', hint: 'Fast, go-to model for coding and everyday work' },
+    {
+      id: 'gpt-6.2-astra',
+      label: 'GPT-6.2-Astra',
+      hint: 'Previous generation model for complex coding and professional work',
+    },
+    {
+      id: 'gpt-6.1-terra',
+      label: 'GPT-6.1 Terra',
+      hint: 'Efficient model that excels at visual understanding and computer use',
+    },
+    { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', hint: 'Previous generation model for coding and everyday work' },
+    {
+      id: 'gpt-6-astra',
+      label: 'GPT-6-Astra',
+      hint: 'Previous generation model for complex coding and professional work',
+    },
+    { id: 'gpt-6-sol', label: 'GPT-6-Sol', hint: 'Legacy model for coding and everyday work' },
     { id: 'gpt-6-luna', label: 'GPT-6-Luna', hint: 'Fast and affordable model for easier tasks' },
+    { id: 'gpt-5.6-luna', label: 'GPT-5.6-Luna', hint: 'Legacy fast model for simpler tasks' },
   ],
   modelPlaceholder: 'Search, or type a model name',
   // The levels every Codex model takes. It says which others each has when it is asked.

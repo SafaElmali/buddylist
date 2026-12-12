@@ -99,6 +99,26 @@ export function executablePath(command, { env = process.env, platform = process.
 }
 
 /**
+ * What tells one install of a program from the next: the file it really is, behind any link, and that file's inode,
+ * size and last change. An update puts another file there, or writes the same one again: a link Homebrew moves to
+ * the new version, a folder npm puts in place of the old one, a launcher pnpm writes anew. '' where it isn't found.
+ * @param {string} command  a name looked for on the PATH, or a path
+ * @param {{ env?: Record<string, string | undefined>, platform?: string }} [opts]
+ * @returns {string}
+ */
+export function programStamp(command, { env = process.env, platform = process.platform } = {}) {
+  const found = executablePath(command, { env, platform });
+  if (!found) return '';
+  try {
+    const file = fs.realpathSync(found);
+    const { ino, size, mtimeMs } = fs.statSync(file);
+    return [file, ino, size, mtimeMs].join('\n');
+  } catch {
+    return '';
+  }
+}
+
+/**
  * One argument to a batch file, written so that it arrives as it was. It is put in quotes the
  * way the program the batch file starts reads them (Microsoft's C runtime: a backslash before a
  * quote is escaped too), and each character cmd.exe would act on is escaped twice: once for

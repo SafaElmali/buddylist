@@ -61,13 +61,15 @@ test('a session that says which models it has is believed, and they are all offe
     { id: 'gemini-3-pro', label: 'Gemini 3 Pro' },
   ];
   const known = { catalog: modelCatalog(gemini, null), shown: shownModelIds(gemini, {}) };
-  const { catalog, shown } = modelsFor(who({ provider: gemini, models: said }), known);
+  const { catalog, shown, session } = modelsFor(who({ provider: gemini, models: said }), known);
   assert.deepEqual(
     catalog.map((model) => model.id),
     ['', 'auto', 'gemini-3-pro'],
     'after the provider’s default'
   );
   assert.deepEqual(shown, ['auto', 'gemini-3-pro']);
+  assert.equal(session, true, 'a session’s: none of it is chosen in Add models...');
+  assert.equal(modelsFor(who(), known).session, undefined);
 });
 
 // ---- which model it is -------------------------------------------------------------------------

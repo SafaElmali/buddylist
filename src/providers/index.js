@@ -32,6 +32,8 @@ export const DEFAULT_PROVIDER = 'claude';
  *   sessions start in, as the app keeps them: only a provider with `accounts` asks. Null for the user's own alone
  * @param {() => Promise<void>} [opts.reloadPath]  asks the login shell for its PATH again: a session whose program
  *   isn't on the PATH asks it before it starts the program, for one installed while the app is open
+ * @param {(id: string) => void} [opts.onProgramChanged]  a provider's program was found to be another install than
+ *   the one seen before it (see `program`): updated, say, while the app ran
  */
 export function createProviders({
   app,
@@ -41,6 +43,7 @@ export function createProviders({
   cliPath = () => '',
   accounts = () => null,
   reloadPath,
+  onProgramChanged = () => {},
 }) {
   /** @type {Map<string, Provider>} */
   const providers = new Map();
@@ -99,6 +102,25 @@ export function createProviders({
   const models = new Map();
   /** What each provider whose models go by the folder last listed, in any folder, by its id. */
   const listedInFolders = new Map();
+  /** The install of each provider's program as it was last seen, by its id (see programStamp). */
+  const programs = new Map();
+  /**
+   * The install of a provider's program there is now, which is kept as the one last seen. Another one than was seen
+   * before makes the list the one before gave old, and is told of (see onProgramChanged). '' from a provider whose
+   * program isn't told apart.
+   * @param {Provider} provider
+   */
+  const programOf = (provider) => {
+    const key = provider.descriptor.id;
+    const now = provider.programStamp?.() ?? '';
+    const before = programs.get(key);
+    programs.set(key, now);
+    if (before === undefined || before === now) return now;
+    const known = models.get(key);
+    if (known) known.at = -Infinity;
+    onProgramChanged(key);
+    return now;
+  };
   /**
    * Asks a provider for its models, unless it is being asked already: whoever asks meanwhile gets the same answer.
    * A failed or empty answer leaves the list it gave before, where it gave one.
@@ -141,7 +163,9 @@ export function createProviders({
     elsewhere: (id) => (get(id).elsewhere && (demo ? demoHeld.get(get(id).descriptor.id) : get(id).elsewhere)) || null,
     /**
      * A provider's own list of its models. It is asked once, and again in the background once its list is
-     * older than MODELS_MAX_AGE_MS: a new model can come out while the app runs. Until the new list comes, and
+     * older than MODELS_MAX_AGE_MS: a new model can come out while the app runs. It is asked again at once
+     * where its program is another install than the one that gave the list: an update can list models the
+     * install before couldn't. Until the new list comes, and
      * where asking again fails, the last one is given. An attempt that failed before there was any list is made
      * again the next time: its CLI may be installed by then.
      * In a folder, a provider whose sessions' defaults go by the folder (`modelsByFolder`) is asked each time,
@@ -163,6 +187,7 @@ export function createProviders({
           return list;
         });
       }
+      programOf(provider);
       const known = models.get(provider.descriptor.id);
       const old = !known?.list || Date.now() - known.at >= MODELS_MAX_AGE_MS;
       const asking = old ? askModels(provider) : known.asking;
@@ -179,6 +204,20 @@ export function createProviders({
       const key = get(id).descriptor.id;
       return models.get(key)?.list ?? listedInFolders.get(key) ?? null;
     },
+    /**
+     * The install of a provider's program there is now, looked at now (see programStamp): what a session says of
+     * its models holds while it is the same one. It is kept as the one last seen, and another one than was seen
+     * before is told of (see onProgramChanged).
+     * @param {string} id
+     * @returns {string}  '' from a provider whose program isn't told apart, and in the demo
+     */
+    program: (id) => (demo ? '' : programOf(get(id))),
+    /**
+     * The install of a provider's program as it was last seen, at once: undefined before it was looked at.
+     * @param {string} id
+     * @returns {string | undefined}
+     */
+    knownProgram: (id) => (demo ? '' : programs.get(get(id).descriptor.id)),
     /**
      * The agents the user defined that a guest working in `where` can run as, from every provider whose sessions
      * can run as one. Asked each time: a file in .claude/agents can be added at any moment.

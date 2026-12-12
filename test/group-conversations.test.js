@@ -2362,6 +2362,79 @@ test('a session that says its models again while it runs has the window told, an
   assert.deepEqual(app.events('participants').at(-1).participants[0].models, newer, 'its window hears of it');
 });
 
+/** Has the app's Codex be the install `program.now` says, as providers.program and knownProgram see it. */
+function codexInstalls(app) {
+  const program = { now: 'codex 0.173.0', seen: undefined };
+  Object.assign(app.providers, {
+    program: (id) => {
+      if (id !== 'codex') return '';
+      const changed = program.seen !== undefined && program.seen !== program.now;
+      program.seen = program.now;
+      if (changed) app.conversations.programChanged('codex');
+      return program.now;
+    },
+    knownProgram: (id) => (id === 'codex' ? program.seen : ''),
+  });
+  return program;
+}
+
+/** Whose conversations' windows were told who is there, since `from` things were sent. */
+const toldParticipants = (app, from = 0) =>
+  app.chats.sent.slice(from).flatMap(([id, event]) => (event.type === 'participants' ? [id] : []));
+
+test('what a session of an install before the one there is now said of its models is dropped', () => {
+  const app = setup();
+  const { codex } = app;
+  const program = codexInstalls(app);
+  begin(app, codex, { models: MODELS, effort: 'high' });
+  assert.deepEqual(answersWith(app, codex, codex), { model: '', defaultModel: 'big', models: MODELS, effort: 'high' });
+
+  // Codex is updated while the app runs, and something looks at it, such as a model list that opens.
+  program.now = 'codex 0.177.3';
+  const sent = app.chats.sent.length;
+  app.providers.program('codex');
+  assert.deepEqual(answersWith(app, codex, codex), { model: '', defaultModel: null, models: [], effort: 'high' });
+  assert.deepEqual(toldParticipants(app, sent), [codex.id], 'its window is told');
+  assert.deepEqual(app.chats.sent.at(-1)[1].participants[0].models, []);
+
+  // The old app server says its list again: still the install before's.
+  app.session(codex, codex).emit({ type: 'models', models: MODELS });
+  assert.deepEqual(answersWith(app, codex, codex).models, []);
+
+  // A session of the new one says what it has.
+  const newer = [{ id: 'newer', label: 'Newer' }, ...MODELS];
+  app.session(codex, codex).emit({
+    type: 'ready',
+    sessionId: 's-1',
+    model: 'newer',
+    permissionMode: 'ask',
+    commands: [],
+    models: newer,
+  });
+  assert.deepEqual(answersWith(app, codex, codex), { model: '', defaultModel: 'newer', models: newer, effort: 'high' });
+});
+
+test('an update tells the conversations someone of that service said its models in, and no others', () => {
+  const app = setup();
+  const { claude, codex, opus, store } = app;
+  const program = codexInstalls(app);
+  begin(app, claude, { models: MODELS });
+  begin(app, opus, { models: MODELS });
+  store.addGuest(claude.id, { id: codex.id, permissionMode: 'ask' });
+  let sent = app.chats.sent.length;
+  app.conversations.programChanged('codex');
+  assert.deepEqual(toldParticipants(app, sent), [], 'nobody of Codex said anything yet');
+  begin(app, codex, { models: MODELS });
+  program.now = 'codex 0.177.3';
+  sent = app.chats.sent.length;
+  app.providers.program('codex');
+  assert.deepEqual(
+    toldParticipants(app, sent).sort(),
+    [claude.id, codex.id].sort(),
+    'its own, and where it is a guest'
+  );
+});
+
 test('what a contact given a model answers with says nothing of its provider’s own default', () => {
   const app = setup();
   const { claude, store } = app;

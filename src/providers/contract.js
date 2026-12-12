@@ -735,6 +735,9 @@
  *   a conversation. Until it answers, and when it fails, the descriptor's `modelSuggestions` stand in. `where`: a
  *   folder, for a provider with `modelsByFolder`, whose list then says which model and effort level a session
  *   there answers with when given none. `mainFolder` and `env` as for createSession
+ * @property {() => string} [programStamp]  what tells the install of its CLI there is now from the next (see
+ *   spawnable.js programStamp): an update can bring models the one before couldn't list, so a list or a session's
+ *   models from another install are asked for again. Left out by a provider whose CLI isn't told apart
  * @property {(where: { cwd: string, mainFolder?: string }) => Promise<Omit<CustomAgent, 'provider'>[]>} [listAgents]
  *   the agents the user defined that a session in `cwd` can run as: the project's first, then the user's own.
  *   `mainFolder` as for createSession. Left out by a provider without `customAgents`

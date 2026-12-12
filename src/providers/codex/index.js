@@ -5,6 +5,7 @@ import { codexSuggestReplies } from './suggest-replies.js';
 import { codexElsewhere } from './sessions.js';
 import { descriptor } from './descriptor.js';
 import { cliSetup } from '../setup.js';
+import { programStamp } from '../spawnable.js';
 import { CODEX, INSTALL_COMMAND } from './rpc.js';
 
 export { descriptor };
@@ -36,6 +37,7 @@ export function createCodexProvider({ cliPath = () => '', tools = () => [], relo
         appTools: conversation ? tools(conversation, contact.id, { readOnly: Boolean(contact.readOnly) }) : [],
       }),
     listModels: () => listCodexModels({ command: cli() }),
+    programStamp: () => programStamp(cli()),
     suggestReplies: (reply, { asks, model } = {}) => codexSuggestReplies(reply, { asks, model, command: cli() }),
     checkSetup: () =>
       cliSetup({

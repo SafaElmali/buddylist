@@ -14,7 +14,8 @@ import { askModels, modelsOf, setModelSettings } from './models.js';
  * @returns {Promise<object | null>} the saved settings, or null
  */
 export function modelsDialog(provider) {
-  const ticked = new Set(modelsOf(provider).shown);
+  /** Ticked or not here, by id. The others are as offered: one the service lists once it answers can be new. */
+  const decided = new Map();
   const form = /** @type {HTMLFormElement} */ (
     el(
       html`<form class="models-form">
@@ -32,14 +33,18 @@ export function modelsDialog(provider) {
   // Every model the service has, then any ticked earlier that it no longer lists: those can still be unticked.
   // With neither, the list says `why` there are none instead, in a line or a few. Says whether it has models.
   const draw = (why) => {
-    const models = modelsOf(provider).catalog.filter((model) => model.id);
-    const gone = [...ticked].filter((id) => !models.some((model) => model.id === id));
+    const { catalog, shown } = modelsOf(provider);
+    const ticked = (id) => decided.get(id) ?? shown.includes(id);
+    const models = catalog.filter((model) => model.id);
+    const gone = [...new Set([...shown, ...decided.keys()])].filter(
+      (id) => ticked(id) && !models.some((model) => model.id === id)
+    );
     const rows = [...models, ...gone.map((id) => ({ id, label: id, hint: '' }))];
     list.replaceChildren(
       ...rows.map(({ id, label, hint }) =>
         el(
           html`<label class="model-check" title="${hint}">
-            <input type="checkbox" value="${id}" ${ticked.has(id) ? 'checked' : ''} />
+            <input type="checkbox" value="${id}" ${ticked(id) ? 'checked' : ''} />
             <span class="model-check-name">${label}</span>
             <span class="model-hint">${hint}</span>
           </label>`
@@ -51,8 +56,7 @@ export function modelsDialog(provider) {
   };
   list.addEventListener('change', ({ target }) => {
     const { value, checked } = /** @type {HTMLInputElement} */ (target);
-    if (checked) ticked.add(value);
-    else ticked.delete(value);
+    decided.set(value, checked);
   });
 
   // Under a list, a line says where its models came from. A list without any says that itself.
@@ -78,9 +82,14 @@ export function modelsDialog(provider) {
     title: `${provider.name} Models`,
     form,
     save: async () => {
-      // In the order they are listed, which is the order the model list has them in.
-      const ids = [...list.querySelectorAll('input:checked')].map((box) => /** @type {HTMLInputElement} */ (box).value);
-      const saved = await api.app.updateSettings({ models: { [provider.id]: ids } });
+      // In the order they are listed, which is the order the model list has them in. With every one listed: one the
+      // service lists later came out since, and is offered until it is unticked here.
+      const boxes = [...list.querySelectorAll('input')].map((box) => /** @type {HTMLInputElement} */ (box));
+      const ids = boxes.filter((box) => box.checked).map((box) => box.value);
+      const saved = await api.app.updateSettings({
+        models: { [provider.id]: ids },
+        modelsSeen: { [provider.id]: boxes.map((box) => box.value) },
+      });
       setModelSettings(saved);
       return saved;
     },
