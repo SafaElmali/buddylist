@@ -182,6 +182,7 @@ test('data saved by version 0.1 is migrated', () => {
     limitFallbacks: {},
     branchPrefix: '',
     models: {},
+    modelsSeen: {},
     contactDefaults: {},
     projectsFolder: os.homedir(),
     env: [],
@@ -234,6 +235,7 @@ test('a setting added later starts at its default, next to what was already chos
     limitFallbacks: {},
     branchPrefix: '',
     models: {},
+    modelsSeen: {},
     contactDefaults: {},
     projectsFolder: os.homedir(),
     env: [],
@@ -274,6 +276,7 @@ test('a setting added later starts at its default, next to what was already chos
     limitFallbacks: {},
     branchPrefix: '',
     models: {},
+    modelsSeen: {},
     contactDefaults: {},
     projectsFolder: os.homedir(),
     env: [],
@@ -1718,4 +1721,27 @@ test('deleted session ids persist without transcripts, deduplicate and retry a f
   const preview = new MemoryStore();
   preview.rememberDeletedSessions(['s1', null, 's1']);
   assert.deepEqual(preview.deletedSessions, ['s1']);
+});
+
+test('models ticked before what was listed was kept count the built-in ones of then as listed', () => {
+  const dir = tmp();
+  const ticked = {
+    codex: ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra'],
+    claude: ['opus'],
+    opencode: ['opencode/big-pickle'],
+  };
+  fs.writeFileSync(
+    path.join(dir, 'messenger.json'),
+    JSON.stringify({ version: 7, settings: { models: ticked }, contacts: [] })
+  );
+  const store = new Store(dir, defaults);
+  assert.deepEqual(store.settings.models, ticked, 'the ticked ones stay');
+  assert.deepEqual(store.settings.modelsSeen, {
+    codex: ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna'],
+    claude: ['opus', 'fable', 'sonnet', 'haiku'],
+  });
+  // What a Models dialog listed since is kept as it said.
+  store.updateSettings({ modelsSeen: { ...store.settings.modelsSeen, codex: ['gpt-6.3-astra'] } });
+  assert.deepEqual(new Store(dir, defaults).settings.modelsSeen.codex, ['gpt-6.3-astra']);
+  assert.deepEqual(new Store(tmp(), defaults).settings.modelsSeen, {}, 'a new install has none');
 });

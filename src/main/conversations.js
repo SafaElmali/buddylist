@@ -396,8 +396,8 @@ export class Conversations {
    * contactId -> what its sessions have said: the models they have, where the provider can't be
    * asked itself, the one its provider's default comes to, the effort level it answers with, and
    * whether it answers fast. Like its model, they are the contact's own, whichever conversation
-   * the session that said so is in.
-   * @type {Map<string, { models: import('../providers/contract.js').ModelOption[], defaultModel: string | null, effort: string | null, fastMode: import('../providers/contract.js').FastModeStatus | null }>}
+   * the session that said so is in. And the install of its provider's program that said so (see #offerOf).
+   * @type {Map<string, { models: import('../providers/contract.js').ModelOption[], defaultModel: string | null, effort: string | null, fastMode: import('../providers/contract.js').FastModeStatus | null, program?: string }>}
    */
   #offers = new Map();
   /**
@@ -1061,13 +1061,39 @@ export class Conversations {
   }
 
   /**
+   * What a contact's sessions said (see #offers), less what came from another install of its provider's program than
+   * the one last seen: the models it has, and the one its default comes to. An update can bring models the install
+   * before couldn't list, nor run: until a session of the new one says, its provider's own list stands in.
+   * @param {Contact} contact
+   */
+  #offerOf(contact) {
+    const offer = this.#offers.get(contact.id);
+    const now = this.providers.knownProgram?.(contact.provider);
+    if (!offer || now === undefined || offer.program === undefined || offer.program === now) return offer;
+    return { ...offer, models: [], defaultModel: null };
+  }
+
+  /**
+   * A provider's program is another install than the one seen before it, updated while the app ran, say: what its
+   * sessions said of their models went with the install before (see #offerOf). Each conversation one of them is in is
+   * told what is known now.
+   * @param {string} providerId
+   */
+  programChanged(providerId) {
+    const said = [...this.#offers.keys()].filter((id) => this.store.getContact(id)?.provider === providerId);
+    for (const host of this.store.contacts) {
+      if (said.some((id) => this.#speaker(host, id))) this.#tellParticipants(host.id);
+    }
+  }
+
+  /**
    * The model and effort a contact answers with, and the models its sessions said they have.
    * An effort it was given comes before the one its session says it started with. And whether
    * it answers fast: as it was asked to, and as its session said.
    * @param {Contact} contact
    */
   #answersWith(contact) {
-    const offer = this.#offers.get(contact.id);
+    const offer = this.#offerOf(contact);
     return {
       model: contact.model,
       defaultModel: offer?.defaultModel || null,
@@ -1099,7 +1125,7 @@ export class Conversations {
   async modelName(contactId) {
     const contact = this.store.getContact(contactId);
     if (!contact) return '';
-    const said = this.#offers.get(contact.id)?.models;
+    const said = this.#offerOf(contact)?.models;
     let reported = said?.length ? said : null;
     if (!reported) {
       const asked = Promise.resolve(this.providers.models(contact.provider)).catch(() => null);
@@ -1116,7 +1142,7 @@ export class Conversations {
    * @param {Contact} contact
    */
   async #catalog(contact) {
-    const said = this.#offers.get(contact.id)?.models;
+    const said = this.#offerOf(contact)?.models;
     // Asking can fail, say when the provider's CLI isn't installed.
     const reported = said?.length ? said : await this.providers.models(contact.provider).catch(() => null);
     return modelCatalog(this.providers.descriptor(contact.provider), reported);
@@ -5419,7 +5445,9 @@ export class Conversations {
           this.#commands.set(hostId, event.commands);
           this.#outputStyles.set(hostId, { offered, inUse: event.outputStyle || null });
         }
-        const offer = this.#offers.get(speaker);
+        // Looked at first: a session of the install before may have said what the one there is now doesn't have.
+        const program = this.providers.program?.(who.provider) ?? '';
+        const offer = this.#offerOf(who);
         this.#offers.set(speaker, {
           // A session that names no models leaves the ones another named. One whose provider is asked itself names none.
           models: event.models || offer?.models || [],
@@ -5427,13 +5455,15 @@ export class Conversations {
           defaultModel: (!who.model && event.model) || offer?.defaultModel || null,
           effort: event.effort ?? offer?.effort ?? null,
           fastMode: event.fastMode ?? (who.provider === 'codex' ? null : offer?.fastMode) ?? null,
+          program,
         });
         this.#save(hostId, speaker, patch);
         this.#tellParticipants(hostId);
         break;
       }
       case 'models':
-        // A model came out while the session ran: the window offers what it has now.
+        // A model came out while the session ran: the window offers what it has now. What it says comes from the
+        // install it started with, as its first list did (see #offerOf).
         this.#offers.set(speaker, { ...this.#offers.get(speaker), models: event.models });
         this.#tellParticipants(hostId);
         break;

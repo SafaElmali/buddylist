@@ -718,12 +718,16 @@ const askedModels = new Map();
  * lists go by what is known of its models already. One whose default model and effort level go by the folder is
  * asked in the conversation's folder.
  * @param {import('../../providers/contract.js').ProviderDescriptor} provider
+ * @param {{ opening?: boolean }} [opts]  `opening`: for a list of them that opens, which asks the app each time: it
+ *   asks the service itself only where its list is old, or its program another install (see providers.models).
+ *   One whose list goes by the folder is asked there at most every MODELS_MAX_AGE_MS still: that starts it
  * @returns {Promise<unknown> | undefined}  the asking going on, where there is any
  */
-function learnModelsOf(provider) {
+function learnModelsOf(provider, { opening = false } = {}) {
   const folder = provider.modelsByFolder ? ctx.contact.cwd : undefined;
   const key = `${provider.id}\n${folder ?? ''}`;
-  if (Date.now() - (askedModels.get(key) ?? -Infinity) < MODELS_MAX_AGE_MS) return askingModels(provider, folder);
+  const recent = Date.now() - (askedModels.get(key) ?? -Infinity) < MODELS_MAX_AGE_MS;
+  if (recent && (!opening || provider.modelsByFolder)) return askingModels(provider, folder);
   askedModels.set(key, Date.now());
   return askModels(provider, folder).then(
     () => renderParticipants(ctx),
@@ -1645,20 +1649,24 @@ function switchedItems(who) {
  * @param {Participant} who
  */
 function pickModel(badge, who) {
+  // As the conversation knows them now, not as they were when the list opened: an update of its provider's program,
+  // say, puts its provider's list in the place of the one its session said meanwhile (see learnModelsOf).
+  const now = () => ctx.participants.find((one) => one.id === who.id) || who;
   const models = () => {
-    const known = knownModels(who, ctx.contact.cwd);
-    return { ...known, catalog: withDefaultNamed(who, known.catalog) };
+    const one = now();
+    const known = knownModels(one, ctx.contact.cwd);
+    return { ...known, catalog: withDefaultNamed(one, known.catalog) };
   };
   openModelList(badge, {
     provider: who.provider,
     current: who.model,
     models,
-    asking: learnModelsOf(who.provider),
+    asking: learnModelsOf(who.provider, { opening: true }),
     width: 280,
-    pick: (model) => setModel(who, model),
+    pick: (model) => setModel(now(), model),
     back: switchedBack(who),
-    // Which models to offer is chosen from a provider's own list. A session's is offered whole.
-    addModels: who.models.length ? undefined : () => modelsDialog(who.provider),
+    // Which models to offer is chosen from a provider's own list. A session's is offered whole (see modelsFor).
+    addModels: () => modelsDialog(who.provider),
   });
 }
 

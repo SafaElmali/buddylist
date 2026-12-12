@@ -2846,3 +2846,90 @@ test('cancel takes back a message on its way into the turn only where Codex does
   assert.equal(await cancelled, true);
   assert.deepEqual(of('steered'), [], 'taken back by the app, it is the app’s: nothing is handed back');
 });
+
+// ---- a Codex updated while the session runs ----------------------------------------------------------
+
+/** A session whose Codex CLI is a file of its own, which a test can update or take away. */
+function onProgram() {
+  const dir = tempDir('codex-program-');
+  const file = path.join(dir, 'codex');
+  let version = 0;
+  const update = () => {
+    fs.writeFileSync(file, `#!/bin/sh\necho ${(version += 1)}\n`);
+    fs.chmodSync(file, 0o755);
+    // A file system's clock can be too coarse to tell two writes apart.
+    const at = new Date(Date.UTC(2026, 11, 1) + version * 60000);
+    fs.utimesSync(file, at, at);
+  };
+  update();
+  const server = fakeServer();
+  const events = [];
+  const contact = { cwd: '/tmp/project', model: '', permissionMode: 'ask', sessionId: null };
+  const session = new CodexSession({ contact, emit: (e) => events.push(e), connect: server.connect, cliPath: file });
+  const of = (type) => events.filter((e) => e.type === type);
+  return { server, session, of, file, update };
+}
+
+test('a Codex updated since its app server started is started again on the same thread before the next turn', async (t) => {
+  const { server, session, of, update } = onProgram();
+  t.after(() => session.close());
+  session.send({ text: 'hi' });
+  await tick();
+  server.endTurn();
+  await tick();
+  assert.equal(session.state, 'idle');
+  assert.equal(server.connections, 1);
+
+  update();
+  session.send({ text: 'and now?' });
+  await tick();
+  assert.equal(server.closed, 1, 'the app server of the install before is stopped');
+  assert.equal(server.connections, 2);
+  assert.deepEqual(
+    server.params('thread/resume').map((params) => params.threadId),
+    ['th-1'],
+    'the conversation goes on'
+  );
+  assert.equal(server.params('turn/start').length, 2);
+  assert.equal(server.params('turn/start')[1].input.at(-1).text, 'and now?');
+  assert.equal(of('ready').length, 2, 'and says again what it has: the new one’s models');
+  assert.equal(of('error').length, 0);
+  assert.equal(session.state, 'working');
+
+  server.endTurn();
+  await tick();
+  session.send({ text: 'once more' });
+  await tick();
+  assert.equal(server.connections, 2, 'the same install is kept to');
+});
+
+test('a Codex updated during a turn is started again only once the turn ends, for the message after it', async (t) => {
+  const { server, session, update } = onProgram();
+  t.after(() => session.close());
+  session.send({ text: 'hi' });
+  await tick();
+  update();
+  session.send({ text: 'queued' });
+  await tick();
+  assert.equal(server.connections, 1, 'not while it works');
+  assert.equal(server.closed, 0);
+  server.endTurn();
+  await tick();
+  await tick();
+  assert.equal(server.connections, 2);
+  assert.equal(server.params('turn/start').at(-1).input.at(-1).text, 'queued');
+});
+
+test('a Codex that is gone is not started again: the app server it started still runs', async (t) => {
+  const { server, session, file } = onProgram();
+  t.after(() => session.close());
+  session.send({ text: 'hi' });
+  await tick();
+  server.endTurn();
+  await tick();
+  fs.unlinkSync(file);
+  session.send({ text: 'still there?' });
+  await tick();
+  assert.equal(server.connections, 1);
+  assert.equal(server.params('turn/start').length, 2);
+});

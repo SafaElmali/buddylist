@@ -155,6 +155,8 @@ const VERSION = 7;
  * @property {Record<string, string>} limitFallbacks  which service continues after a provider usage limit; unset means manual
  * @property {string} branchPrefix  what goes in front of the branches made for contacts, such as "safa/feature"; '' for nothing
  * @property {import('../../shared/models.js').ShownModels} models  the models offered for each provider, where the user chose them
+ * @property {import('../../shared/models.js').SeenModels} modelsSeen  the models each provider's Models dialog listed
+ *   as they were chosen: one listed later came out since, and is offered until it is unticked
  * @property {import('../../shared/contact-defaults.js').ContactDefaultsByService} contactDefaults  what a new contact of
  *   each service starts out with, where the user chose it in Settings > New contacts
  * @property {string} projectsFolder  where a cloned or new project was last put: the next one is offered the same place
@@ -202,6 +204,7 @@ const defaultSettings = () => ({
   limitFallbacks: {},
   branchPrefix: '',
   models: {},
+  modelsSeen: {},
   contactDefaults: {},
   projectsFolder: os.homedir(),
   env: [],
@@ -213,6 +216,15 @@ const defaultSettings = () => ({
 });
 
 const FILE = 'messenger.json';
+
+/**
+ * The models each service had built in up to v0.7.15, before what its Models dialog listed was kept with the ones
+ * ticked there: a list ticked then was chosen from these at least. Only Claude and Codex had any.
+ */
+const BUILT_IN_UP_TO_0_7_15 = {
+  claude: ['opus', 'fable', 'sonnet', 'haiku'],
+  codex: ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna'],
+};
 
 /**
  * What a file holds: undefined when there is no such file, which is a first run, and null when
@@ -421,6 +433,16 @@ export class Store {
     // On its own, a contact answers whatever you say. Recovery from a failed turn used to pause it all the same, with
     // no way to resume it there: a pause left on one without guests is dropped.
     for (const contact of data.contacts) if (contact.paused && !contact.guests?.length) delete contact.paused;
+    // The models ticked for a service are kept with the ones its Models dialog listed then (see shownModelIds). For a
+    // list ticked before that, the ones it had built in then stand in: one listed since came out after it was ticked.
+    // A service that had none has nothing to tell new ones by, and offers none until its list is ticked again.
+    const seen = { ...data.settings.modelsSeen };
+    for (const [id, ticked] of Object.entries(data.settings.models || {})) {
+      if (Array.isArray(ticked) && !seen[id] && BUILT_IN_UP_TO_0_7_15[id]) {
+        seen[id] = [...new Set([...ticked, ...BUILT_IN_UP_TO_0_7_15[id]])];
+      }
+    }
+    data.settings.modelsSeen = seen;
     // A role kept before its mode could be picked starts in the one it did: the default (see roleMode in shared/teams.js).
     for (const role of Array.isArray(data.settings.roles) ? data.settings.roles : []) {
       if (role && typeof role === 'object' && typeof role.permissionMode !== 'string') role.permissionMode = '';

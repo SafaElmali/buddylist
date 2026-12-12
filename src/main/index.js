@@ -194,6 +194,9 @@ function startApp(errorReports, electronUpdater) {
     accounts: (id, accountId) => accounts.switchFor(id, accountId),
     // A program installed since the login shell said where programs are is found when a session starts it.
     reloadPath: loginPath.reload,
+    // Seen once windows are open, which is after the conversations are there: what sessions of the install before
+    // said of their models is old.
+    onProgramChanged: (id) => conversations.programChanged(id),
   });
   const store = openStore();
   if (!store) return;

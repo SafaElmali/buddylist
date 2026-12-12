@@ -11,7 +11,7 @@ import { avatarSvg } from '../lib/pictures.js';
 import { withDefaultNamed } from '../../shared/models.js';
 import { effortChoices, modelChoices, modelOption } from './model-choices.js';
 import { modelsDialog } from './models-dialog.js';
-import { askingModels, modelsOf } from './models.js';
+import { askModelsOpening, modelsOf } from './models.js';
 
 /** @typedef {import('../../providers/contract.js').ProviderDescriptor} ProviderDescriptor */
 
@@ -21,7 +21,8 @@ import { askingModels, modelsOf } from './models.js';
  * @param {ProviderDescriptor} opts.provider
  * @param {string} opts.current  the model in use
  * @param {(id: string) => void} opts.pick
- * @param {() => void} [opts.addModels]  "Add models..." was chosen; left out where the models aren't chosen from
+ * @param {() => void} [opts.addModels]  "Add models..." was chosen; left out where the models aren't chosen from,
+ *   and not offered while they are a session's (see modelsFor)
  * @param {() => ReturnType<typeof modelsOf>} [opts.models]  the models to list, as they are known now, where they
  *   aren't the provider's own
  * @param {Promise<unknown>} [opts.asking]  the service being asked for its models: the list shows the ones known
@@ -85,7 +86,7 @@ export function openModelList(
     );
   // A service with no models to name, such as one whose models depend on your own setup, has none to add either.
   const more = () =>
-    known.catalog.length > 1 && addModels
+    known.catalog.length > 1 && addModels && !known.session
       ? [
           el('<div class="menu-sep"></div>'),
           row(
@@ -190,8 +191,8 @@ export function modelPicker(button, input, provider, { folder = () => undefined,
       current: input.value,
       models,
       first,
-      // The form asked as it opened, and for the folder chosen: what it hears takes the list's place.
-      asking: askingModels(provider(), folder()),
+      // Asked again as it opens: what it hears takes the list's place.
+      asking: askModelsOpening(provider(), folder()),
       pick: (id) => {
         input.value = id;
         show();

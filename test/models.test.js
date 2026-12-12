@@ -76,6 +76,86 @@ test('the models chosen for a service are the ones offered, none included', () =
   assert.deepEqual(shownModelIds(claude, { models: { claude: [] } }), []);
 });
 
+// What Codex 0.177.3 lists, and the ones a list ticked before it came out has (see SEEN_BEFORE).
+const LISTED_NOW = [
+  'gpt-6.3-astra',
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
+  'gpt-6.1-terra',
+  'gpt-6.1-sol',
+  'gpt-6-astra',
+  'gpt-6-sol',
+  'gpt-6-luna',
+  'gpt-5.6-luna',
+].map((id) => ({ id, label: id }));
+const TICKED_BEFORE = ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra'];
+
+test('a model listed since the models were ticked is offered too, where the service lists it', () => {
+  const settings = {
+    models: { codex: ['gpt-6.1-terra', 'gpt-6.1-sol'] },
+    modelsSeen: { codex: ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-sol'] },
+  };
+  assert.deepEqual(shownModelIds(codex, settings, LISTED_NOW.slice(0, 7)), [
+    'gpt-6.3-astra',
+    'gpt-6.2-astra',
+    'gpt-6.1-terra',
+    'gpt-6.1-sol',
+    'gpt-6-astra',
+  ]);
+  assert.deepEqual(
+    shownModelIds(
+      codex,
+      settings,
+      LISTED_NOW.slice(1, 7).filter((m) => m.id !== 'gpt-6.2-astra')
+    ),
+    ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra'],
+    'gpt-6-astra wasn’t listed then'
+  );
+});
+
+test('a model the dialog listed and the user left unticked stays out, as does one unticked later', () => {
+  const settings = {
+    models: { codex: ['gpt-6.1-sol'] },
+    modelsSeen: { codex: LISTED_NOW.map((m) => m.id) },
+  };
+  assert.deepEqual(shownModelIds(codex, settings, LISTED_NOW), ['gpt-6.1-sol']);
+});
+
+test('nothing new is the list as it was ticked, in its own order, with ones the service no longer lists', () => {
+  const settings = { models: { codex: ['gpt-6-sol', 'gpt-x-typed'] }, modelsSeen: { codex: ['gpt-6-sol'] } };
+  assert.deepEqual(shownModelIds(codex, settings, [{ id: 'gpt-6-sol', label: 'x' }]), ['gpt-6-sol', 'gpt-x-typed']);
+  const fresh = [
+    { id: 'gpt-7', label: 'x' },
+    { id: 'gpt-6-sol', label: 'x' },
+  ];
+  assert.deepEqual(shownModelIds(codex, settings, fresh), ['gpt-7', 'gpt-6-sol', 'gpt-x-typed'], 'after the listed');
+});
+
+test('models ticked with nothing kept of what was listed then have none new: the store keeps that', () => {
+  assert.deepEqual(shownModelIds(codex, { models: { codex: TICKED_BEFORE } }, LISTED_NOW), TICKED_BEFORE);
+  const listed = [
+    { id: 'opencode/big-pickle', label: 'a' },
+    { id: 'opencode/other', label: 'b' },
+  ];
+  assert.deepEqual(
+    shownModelIds(opencode, { models: { opencode: [] }, modelsSeen: { opencode: [] } }, listed),
+    [],
+    'nor where the dialog listed none'
+  );
+  const seen = { models: { opencode: [] }, modelsSeen: { opencode: ['opencode/big-pickle'] } };
+  assert.deepEqual(shownModelIds(opencode, seen, listed), ['opencode/other'], 'one listed since is');
+});
+
+test('until the service says what it has, its built-in models are none new: they need not be its account’s', () => {
+  const settings = { models: { codex: TICKED_BEFORE }, modelsSeen: { codex: TICKED_BEFORE } };
+  assert.deepEqual(shownModelIds(codex, settings, null), TICKED_BEFORE);
+});
+
+test('until models are chosen, the built-in ones are offered, whatever the service lists', () => {
+  assert.deepEqual(shownModelIds(codex, {}, [{ id: 'gpt-7', label: 'x' }]), ids(codex.modelSuggestions).slice(1));
+  assert.deepEqual(shownModelIds(opencode, {}, [{ id: 'opencode/x', label: 'x' }]), []);
+});
+
 // ---- what a window may save --------------------------------------------------------------------
 
 test('a patch that says nothing about models changes nothing about them', () => {
@@ -88,6 +168,7 @@ test('the models chosen for one service are saved, and the other services keep t
   const settings = { models: { codex: ['gpt-6-sol'], claude: ['opus'] } };
   assert.deepEqual(cleanModelSettings({ models: { claude: ['fable', 'haiku'] } }, settings, DESCRIPTORS), {
     models: { codex: ['gpt-6-sol'], claude: ['fable', 'haiku'] },
+    modelsSeen: {},
   });
   assert.deepEqual(
     settings,
@@ -99,29 +180,40 @@ test('the models chosen for one service are saved, and the other services keep t
 test('settings saved before there were models to choose take them too', () => {
   assert.deepEqual(cleanModelSettings({ models: { claude: ['opus'] } }, {}, DESCRIPTORS), {
     models: { claude: ['opus'] },
+    modelsSeen: {},
   });
 });
 
 test('choosing no models at all is a choice', () => {
-  assert.deepEqual(cleanModelSettings({ models: { claude: [] } }, {}, DESCRIPTORS), { models: { claude: [] } });
+  assert.deepEqual(cleanModelSettings({ models: { claude: [] } }, {}, DESCRIPTORS), {
+    models: { claude: [] },
+    modelsSeen: {},
+  });
 });
 
 test('models are saved by id: trimmed, once each, in the order they came', () => {
   const asked = { models: { claude: [' fable ', 'opus', 'fable', '', '   ', 'opus'] } };
-  assert.deepEqual(cleanModelSettings(asked, {}, DESCRIPTORS), { models: { claude: ['fable', 'opus'] } });
+  assert.deepEqual(cleanModelSettings(asked, {}, DESCRIPTORS), {
+    models: { claude: ['fable', 'opus'] },
+    modelsSeen: {},
+  });
 });
 
 test('what is not a model’s id is left out', () => {
   const asked = {
     models: { claude: ['opus', 7, null, { id: 'haiku' }, ['sonnet'], 'x'.repeat(201), 'y'.repeat(200)] },
   };
-  assert.deepEqual(cleanModelSettings(asked, {}, DESCRIPTORS), { models: { claude: ['opus', 'y'.repeat(200)] } });
+  assert.deepEqual(cleanModelSettings(asked, {}, DESCRIPTORS), {
+    models: { claude: ['opus', 'y'.repeat(200)] },
+    modelsSeen: {},
+  });
 });
 
 test('a service nobody knows, and models that are not a list, are ignored', () => {
   const asked = { models: { nobody: ['x'], claude: 'opus', codex: { 0: 'gpt-6-sol' }, __proto__: ['x'] } };
   assert.deepEqual(cleanModelSettings(asked, { models: { claude: ['haiku'] } }, DESCRIPTORS), {
     models: { claude: ['haiku'] },
+    modelsSeen: {},
   });
 });
 
@@ -129,6 +221,48 @@ test('one service keeps at most sixty models', () => {
   const many = Array.from({ length: 80 }, (_, i) => `model-${i}`);
   const { models } = cleanModelSettings({ models: { claude: many } }, {}, DESCRIPTORS);
   assert.deepEqual(models.claude, many.slice(0, 60));
+});
+
+test('the models the dialog listed are saved with the ones ticked, and a choice saved without them has none', () => {
+  const settings = {
+    models: { codex: ['gpt-6-sol'], claude: ['opus'] },
+    modelsSeen: { codex: ['gpt-6-sol'], claude: ['opus'] },
+  };
+  assert.deepEqual(
+    cleanModelSettings(
+      { models: { codex: ['gpt-6.3-astra'] }, modelsSeen: { codex: [' gpt-6.3-astra ', 'gpt-6-sol', 'gpt-6-sol', 7] } },
+      settings,
+      DESCRIPTORS
+    ),
+    {
+      models: { codex: ['gpt-6.3-astra'], claude: ['opus'] },
+      modelsSeen: { codex: ['gpt-6.3-astra', 'gpt-6-sol'], claude: ['opus'] },
+    }
+  );
+  assert.deepEqual(cleanModelSettings({ models: { codex: ['gpt-6-sol'] } }, settings, DESCRIPTORS), {
+    models: { codex: ['gpt-6-sol'], claude: ['opus'] },
+    modelsSeen: { claude: ['opus'] },
+  });
+  assert.deepEqual(
+    cleanModelSettings({ modelsSeen: { codex: ['gpt-7'] } }, settings, DESCRIPTORS),
+    {},
+    'what was listed is saved with a choice alone'
+  );
+  assert.deepEqual(
+    cleanModelSettings({ models: { codex: [] }, modelsSeen: 'gpt-7' }, {}, DESCRIPTORS),
+    { models: { codex: [] }, modelsSeen: {} },
+    'nor anything that is not a list of them'
+  );
+});
+
+test('a service keeps up to two thousand models as listed, so a long list has none it calls new', () => {
+  const many = Array.from({ length: 2100 }, (_, i) => `model-${i}`);
+  const { modelsSeen } = cleanModelSettings(
+    { models: { opencode: [] }, modelsSeen: { opencode: many } },
+    {},
+    DESCRIPTORS
+  );
+  assert.deepEqual(modelsSeen.opencode, many.slice(0, 2000));
 });
 
 // ---- asking Claude Code ------------------------------------------------------------------------
@@ -705,6 +839,50 @@ test('what a provider calls its models is known at once once it has said, in a f
   assert.equal(providers.knownModels('gemini'), null);
 });
 
+// The app's providers, with Codex's way of listing models and its program replaced: `program.now` is the install.
+function codexWith(listModels, opts = {}) {
+  const program = { now: 'codex 0.173.0' };
+  const changed = [];
+  const providers = createProviders({
+    app: { isPackaged: false },
+    onProgramChanged: (id) => changed.push(id),
+    ...opts,
+  });
+  Object.assign(providers.get('codex'), { listModels, programStamp: () => program.now });
+  return { providers, program, changed };
+}
+
+test('a provider whose program is another install is asked again at once, and a window waits for that list', async () => {
+  let asked = 0;
+  const lists = [[{ id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' }], [{ id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' }]];
+  const { providers, program, changed } = codexWith(async () => lists[asked++]);
+  const first = await providers.models('codex');
+  assert.equal(await providers.models('codex', undefined, { fresh: true }), first, 'the same install: the list it has');
+  assert.equal(asked, 1);
+  assert.deepEqual(changed, []);
+  program.now = 'codex 0.177.3';
+  assert.deepEqual(ids(await providers.models('codex', undefined, { fresh: true })), ['gpt-6.3-astra']);
+  assert.equal(asked, 2);
+  assert.deepEqual(changed, ['codex'], 'told once');
+  assert.deepEqual(ids(await providers.models('codex')), ['gpt-6.3-astra']);
+  assert.equal(asked, 2, 'and not again while it is the same one');
+});
+
+test('the install a provider’s program was last seen as is known at once, and a look tells of another one', () => {
+  const { providers, program, changed } = codexWith(async () => []);
+  assert.equal(providers.knownProgram('codex'), undefined, 'not before it was looked at');
+  assert.equal(providers.program('codex'), 'codex 0.173.0');
+  assert.equal(providers.knownProgram('codex'), 'codex 0.173.0');
+  program.now = 'codex 0.177.3';
+  assert.equal(providers.knownProgram('codex'), 'codex 0.173.0', 'known is what was seen');
+  assert.deepEqual(changed, []);
+  assert.equal(providers.program('codex'), 'codex 0.177.3');
+  assert.deepEqual(changed, ['codex']);
+  assert.equal(providers.program('gemini'), '', 'a provider that doesn’t tell its installs apart');
+  const demo = codexWith(async () => [], { demo: true });
+  assert.equal(demo.providers.program('codex'), '', 'nor in the demo');
+});
+
 test('a provider that can’t be asked has no list of its own', async () => {
   const providers = createProviders({ app: { isPackaged: false } });
   assert.equal(await providers.models('gemini'), null);
@@ -720,17 +898,26 @@ test('in the demo no provider’s CLI is started', async () => {
   assert.equal(asked, 0);
 });
 
-test('Codex’s built-in models are ones it can be asked for by those ids, in the order it lists them', () => {
+test('Codex’s built-in models are the ones Codex 0.177.3 lists, by its ids and names, in its order', () => {
   assert.deepEqual(ids(codex.modelSuggestions).slice(1), [
+    'gpt-6.3-astra',
+    'gpt-6.2-sol',
+    'gpt-6.2-astra',
+    'gpt-6.1-terra',
     'gpt-6.1-sol',
     'gpt-6-astra',
-    'gpt-6.1-terra',
     'gpt-6-sol',
     'gpt-6-luna',
+    'gpt-5.6-luna',
   ]);
-  assert.deepEqual(codex.modelSuggestions[3], {
+  assert.deepEqual(codex.modelSuggestions[1], {
+    id: 'gpt-6.3-astra',
+    label: 'GPT-6.3-Astra',
+    hint: 'Our most capable and intuitive model',
+  });
+  assert.deepEqual(codex.modelSuggestions[4], {
     id: 'gpt-6.1-terra',
     label: 'GPT-6.1 Terra',
-    hint: 'GPT-6.1 Terra Codex model',
+    hint: 'Efficient model that excels at visual understanding and computer use',
   });
 });
