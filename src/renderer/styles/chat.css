@@ -245,7 +245,8 @@
   font-weight: bold;
 }
 
-.contacts-pane-menu {
+.contacts-pane-menu,
+.contacts-pane-fold {
   flex: none;
   width: 22px;
   height: 18px;
@@ -258,19 +259,27 @@
   cursor: pointer;
 }
 
-.contacts-pane-menu:hover {
+.contacts-pane-menu:hover,
+.contacts-pane-fold:hover {
   border-color: var(--hover-border);
   background: var(--hover-bg);
 }
 
 .contacts-pane-menu:active,
-.contacts-pane-menu.open {
+.contacts-pane-menu.open,
+.contacts-pane-fold:active {
   border-color: var(--press-border, #7fa2d6);
   background: var(--press-bg);
 }
 
-.contacts-pane-menu svg {
+.contacts-pane-menu svg,
+.contacts-pane-fold svg {
   display: block;
+}
+
+/* Folded by its chevron, as the contact list folds what is over it. */
+.contacts-pane.folded .cl-nav {
+  display: none;
 }
 
 /* The list is narrow, and a name is what to find in it: where a contact works is on its card.

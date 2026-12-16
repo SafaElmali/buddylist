@@ -63,6 +63,7 @@ test('a list nobody laid out is grouped by project, in the order its contacts we
       hidden: [],
       pinned: [],
       projectGroups: {},
+      headerFolded: false,
     });
   }
   assert.deepEqual(listView({}), DEFAULT_LIST_VIEW);
@@ -76,6 +77,7 @@ test('a layout that was stored is read back, and what it does not say is the usu
     hidden: [],
     pinned: [],
     projectGroups: {},
+    headerFolded: false,
   });
   assert.deepEqual(listView({ listView: { sortBy: 'recent' } }), {
     groupBy: 'project',
@@ -84,6 +86,7 @@ test('a layout that was stored is read back, and what it does not say is the usu
     hidden: [],
     pinned: [],
     projectGroups: {},
+    headerFolded: false,
   });
   // A list that was put on its groups stays on them.
   assert.equal(listView({ listView: { groupBy: 'group' } }).groupBy, 'group');
@@ -102,16 +105,52 @@ test('every choice the menu offers is one the list can be laid out by', () => {
 test('a settings patch changes only what it names about the list', () => {
   const settings = { listView: { groupBy: 'project', sortBy: 'name', project: 'shop' } };
   assert.deepEqual(cleanListView({ listView: { sortBy: 'status' } }, settings), {
-    listView: { groupBy: 'project', sortBy: 'status', project: 'shop', hidden: [], pinned: [], projectGroups: {} },
+    listView: {
+      groupBy: 'project',
+      sortBy: 'status',
+      project: 'shop',
+      hidden: [],
+      pinned: [],
+      projectGroups: {},
+      headerFolded: false,
+    },
   });
   assert.deepEqual(cleanListView({ listView: { project: null } }, settings), {
-    listView: { groupBy: 'project', sortBy: 'name', project: null, hidden: [], pinned: [], projectGroups: {} },
+    listView: {
+      groupBy: 'project',
+      sortBy: 'name',
+      project: null,
+      hidden: [],
+      pinned: [],
+      projectGroups: {},
+      headerFolded: false,
+    },
   });
   // What can't be chosen leaves the choice as it was.
   assert.deepEqual(cleanListView({ listView: { groupBy: 'nonsense', sortBy: 7 } }, settings), {
-    listView: { ...settings.listView, hidden: [], pinned: [], projectGroups: {} },
+    listView: { ...settings.listView, hidden: [], pinned: [], projectGroups: {}, headerFolded: false },
   });
   assert.equal(cleanListView({ listView: { project: 12 } }, settings).listView.project, null);
+});
+
+test('what is over the list is open until it is folded, and stays folded once it is', () => {
+  assert.equal(DEFAULT_LIST_VIEW.headerFolded, false);
+  assert.equal(listView({ listView: { headerFolded: true } }).headerFolded, true);
+  for (const value of [false, 'true', 1, null, undefined, {}]) {
+    assert.equal(listView({ listView: { headerFolded: value } }).headerFolded, false, `${value} folds nothing`);
+  }
+  const folded = { listView: { sortBy: 'name', headerFolded: true } };
+  // Laying the list out another way leaves it folded, and only saying so opens it.
+  assert.equal(cleanListView({ listView: { sortBy: 'recent' } }, folded).listView.headerFolded, true);
+  assert.equal(cleanListView({ listView: { pinned: ['shop'] } }, folded).listView.headerFolded, true);
+  assert.equal(cleanListView({ listView: { headerFolded: false } }, folded).listView.headerFolded, false);
+  assert.equal(cleanListView({ listView: { headerFolded: 'yes' } }, folded).listView.headerFolded, false);
+  // Folding it changes nothing else about the layout.
+  assert.deepEqual(cleanListView({ listView: { headerFolded: true } }, { listView: { sortBy: 'name' } }).listView, {
+    ...DEFAULT_LIST_VIEW,
+    sortBy: 'name',
+    headerFolded: true,
+  });
 });
 
 test('a settings patch about something else says nothing about the list', () => {
@@ -486,6 +525,7 @@ test('the projects that were pinned are kept with the layout, each once and only
     hidden: ['web'],
     pinned: ['api'],
     projectGroups: {},
+    headerFolded: false,
   });
 });
 
@@ -647,6 +687,7 @@ test('the projects that were hidden are kept with the layout, each once and only
     hidden: ['api'],
     pinned: [],
     projectGroups: {},
+    headerFolded: false,
   });
 });
 
@@ -1594,6 +1635,7 @@ test('the group of each project is kept with the layout, one for each project, b
     hidden: [],
     pinned: ['shop'],
     projectGroups: { api: 'g-side' },
+    headerFolded: false,
   });
 });
 
@@ -1722,11 +1764,14 @@ test('a settings file from before priorities and groups over projects lists ever
     before.updateContact(before.addContact({ provider: 'claude', name, cwd, model: '' }).id, { groupId: team.id });
   }
   const saved = fs.readFileSync(path.join(dir, 'messenger.json'), 'utf8');
-  assert.ok(!saved.includes('projectGroups') && !saved.includes('priority'), 'nothing new is written by itself');
+  assert.ok(
+    !saved.includes('projectGroups') && !saved.includes('priority') && !saved.includes('headerFolded'),
+    'nothing new is written by itself'
+  );
 
   const store = new Store(dir, STORE_DEFAULTS);
   const view = listView(store.settings);
-  assert.deepEqual(view, { ...kept, projectGroups: {} });
+  assert.deepEqual(view, { ...kept, projectGroups: {}, headerFolded: false });
   const contacts = store.contacts.map((c, at) => ({
     ...c,
     status: 'online',

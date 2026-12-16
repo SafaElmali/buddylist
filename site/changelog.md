@@ -11,6 +11,10 @@ its release is published. Write the notes first; `node scripts/release.js prepar
 version into package.json and package-lock.json in the release prep PR.
 -->
 
+## v0.7.17
+
+- **Fold the top of the contact list into one line** — The chevron at the top right of your picture's block folds your picture, personal message, the pull requests line and the New contact, History, Search and Spending rows into one slim line, with your name, your status and the count of pull requests to review, and the tip under the list goes too: the list gets the room. **Tools > Show profile and shortcuts** does the same. The list beside a conversation folds its rows with it, by the chevron next to its **...** or **View > Show shortcuts over contacts**. It stays folded after a restart, and everything it hides is still in the menus and **⌘K**.
+
 ## v0.7.16 — 2026-12-12
 
 - **A manager’s message reaches a busy worker at its next step** — A manager’s message to a worker at work waited in the tray until the worker’s whole turn was over. Now a Claude or Codex worker reads it at its next step, between two tool calls, without stopping what it is doing: a command it is running goes on to the end, and it acts on the message in the same turn. The message then shows in the conversation where it was read, and the worker’s answer from that turn goes back to the manager. A project manager’s message to a manager, and a worker’s report to its manager, arrive the same way. An urgent message still stops the turn, and Gemini, OpenCode, Hermes and Grok still read it once they are free. To have a manager’s messages wait for the turn to end, or stop the worker right away, pick **When its turn ends** or **Right away** under **Its messages reach a worker** on the manager’s page in Settings. A project manager’s page has the same as **Its messages reach a manager**.

@@ -87,7 +87,11 @@ const state = {
   alwaysOnTop: false,
   platform: '',
 };
-const header = new ProfileHeader({ settings: () => state.settings, platform: () => state.platform });
+const header = new ProfileHeader({
+  settings: () => state.settings,
+  platform: () => state.platform,
+  fold: () => toggleHeader(),
+});
 
 /** The keys of every shortcut, as Settings > Shortcuts has them right now (see shared/shortcuts.js). */
 const keys = () => shortcutKeys(state.settings, SYSTEM);
@@ -312,6 +316,9 @@ async function newGroup() {
 // ---- the list's own menu: how it is laid out, and the ways to a project ---------------------
 const setView = (patch) => api.app.updateSettings({ listView: patch });
 
+/** What is over the list folded into one line, or open again: in every list, as it is a setting. */
+const toggleHeader = () => setView({ headerFolded: !list.view.headerFolded });
+
 /** What the list's menu, and Add project in the Contacts menu, do. A project found asks for the contact that works on it. */
 const onList = {
   setView,
@@ -384,6 +391,7 @@ function showSettings(settings) {
   sounds.setEnabled(settings.sounds);
   setModelSettings(settings);
   list.setView(listView(settings));
+  header.setFolded(list.view.headerFolded);
   showFilter();
   showNav();
 }
@@ -517,6 +525,8 @@ const frame = mountFrame({
           checked: state.alwaysOnTop,
           action: () => api.window.setAlwaysOnTop(!state.alwaysOnTop),
         },
+        // Its chevron does the same.
+        { label: 'Show profile and shortcuts', checked: !list.view.headerFolded, action: toggleHeader },
         // Only the app reports its errors: the preview has nothing to turn off.
         ...(state.platform === 'web' ? [] : [errorReportsItem()]),
         // Everything above and more, with what each project is set up with: last, on its own, as

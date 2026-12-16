@@ -1,5 +1,6 @@
 // The top of the contact list: your picture, name, status and personal message,
-// and the line that counts the pull requests waiting for your review.
+// and the line that counts the pull requests waiting for your review. Its chevron folds
+// it, with the rows under it and the tip under the list, into one line.
 import { api } from '../lib/api.js';
 import { $, el, html } from '../lib/dom.js';
 import { emoticonize } from '../lib/emoticons.js';
@@ -11,6 +12,7 @@ import { pictureHtml } from '../lib/pictures.js';
 import { CONNECT_TEXT, connectTitle } from '../../shared/github-connect.js';
 import { STATUSES } from '../../shared/presence.js';
 import { githubDialog } from './github-dialog.js';
+import { showFoldChevron } from './nav.js';
 
 // The buddy each status wears in the menu. What a status does is in shared/presence.js.
 const ICONS = {
@@ -26,7 +28,13 @@ const ICONS = {
 export const MY_STATUSES = STATUSES.map(({ id, label }) => ({ id, label, icon: ICONS[id] }));
 
 export class ProfileHeader {
-  constructor({ settings, platform }) {
+  /**
+   * @param {object} opts
+   * @param {() => any} opts.settings
+   * @param {() => string} opts.platform
+   * @param {() => void} opts.fold  its chevron was clicked: fold it, or open it again
+   */
+  constructor({ settings, platform, fold }) {
     this.settings = settings;
     this.platform = platform;
     this.song = null;
@@ -37,6 +45,8 @@ export class ProfileHeader {
     $('#reviews').addEventListener('click', () => this.openReviews());
     $('#my-picture').addEventListener('click', () => this.changePicture());
     $('#status-button').addEventListener('click', () => this.openStatusMenu());
+    $('#header-fold').addEventListener('click', fold);
+    this.setFolded(false);
     // The personal message shows emoticons, and turns into a text box when clicked.
     const view = $('#my-pm-view');
     const pm = /** @type {HTMLInputElement} */ ($('#my-pm'));
@@ -108,11 +118,32 @@ export class ProfileHeader {
     // Nothing to review still gets its "(0)", only quieter.
     line.classList.toggle('none', count === 0);
     line.title = connect ? connectTitle(connect) : 'See them on GitHub';
+    // Folded, the line is its envelope and the count alone (see contacts.css): a screen reader still hears all of it.
+    const words = connect ? CONNECT_TEXT : `You have (${count}) ${plural(count, 'pull request')} to review`;
+    line.setAttribute('aria-label', words);
     $('#reviews-text').replaceChildren(
       connect
-        ? el(html`<span>${CONNECT_TEXT}</span>`)
-        : el(html`<span>You have <b>(${count})</b> ${plural(count, 'pull request')} to review</span>`)
+        ? el(html`<span class="me-reviews-words">${CONNECT_TEXT}</span>`)
+        : el(
+            html`<span
+              ><span class="me-reviews-words">You have </span><b>(${count})</b
+              ><span class="me-reviews-words"> ${plural(count, 'pull request')} to review</span></span
+            >`
+          )
     );
+  }
+
+  /**
+   * Folds what is over the list into one line, or opens it again: your name, status and the count stay, and the
+   * picture gets small. The rows under it and the tip under the list go while it is folded (see contacts.css).
+   * @param {boolean} folded
+   */
+  setFolded(folded) {
+    $('.window-body').classList.toggle('header-folded', folded);
+    showFoldChevron($('#header-fold'), folded, {
+      fold: 'Fold your profile and shortcuts into one line',
+      show: 'Show your profile and shortcuts',
+    });
   }
 
   /** A click on that line: the pull requests on GitHub, or the way there. */

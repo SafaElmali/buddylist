@@ -94,6 +94,7 @@ function chatPage(t, search) {
   };
   const main = make('div', 'chat-main', document.body);
   const root = make('aside', 'contacts-pane', main);
+  make('button', 'contacts-pane-fold', root);
   make('button', 'contacts-pane-menu', root);
   make('div', 'cl-list', root);
   make('span', 'contacts-pane-add-icon', make('button', 'contacts-pane-add', root));
@@ -107,7 +108,7 @@ function chatPage(t, search) {
 }
 
 /** The list on that page. `around` hears each change it wraps: shown or hidden, before and after. */
-function listOn({ root, splitter, beside }, heard = []) {
+function listOn({ root, splitter, beside }, heard = [], given = {}) {
   const noop = () => {};
   const pane = new ContactsPane(root, {
     splitter,
@@ -120,9 +121,10 @@ function listOn({ root, splitter, beside }, heard = []) {
     },
     ...Object.fromEntries(
       ['open', 'addFrom', 'addOnComputer', 'addIn', 'addLike', 'addProject', 'openPullRequest', 'tagAction']
-        .concat(['rename', 'menu', 'projectMenu', 'viewMenu', 'resized'])
+        .concat(['rename', 'menu', 'projectMenu', 'viewMenu', 'fold', 'resized'])
         .map((name) => [name, noop])
     ),
+    ...given,
   });
   return pane;
 }
@@ -159,6 +161,33 @@ test('hiding the list and showing it again changes the page alone: the conversat
 
   await pane.show(true);
   assert.equal(heard.length, 4, 'shown already, nothing changes');
+});
+
+test('the chevron over the list folds away its rows as the setting says, and asks for the other way', (t) => {
+  const on = chatPage(t, '?contactId=c1&contacts=200');
+  let asked = 0;
+  const pane = listOn(on, [], { fold: () => asked++ });
+  const chevron = on.root.querySelector('.contacts-pane-fold');
+  // Open until the settings say otherwise.
+  assert.equal(on.root.classList.contains('folded'), false);
+  assert.equal(chevron.getAttribute('aria-expanded'), 'true');
+  assert.equal(chevron.title, 'Fold away New contact, History, Search and Spending');
+  assert.match(chevron.innerHTML, /data-icon="sm-foldUp"/);
+
+  pane.setView({ listView: { headerFolded: true } });
+  assert.equal(on.root.classList.contains('folded'), true, 'contacts.css hides the rows of a folded list');
+  assert.equal(chevron.getAttribute('aria-expanded'), 'false');
+  assert.equal(chevron.title, 'Show New contact, History, Search and Spending');
+  assert.match(chevron.innerHTML, /data-icon="sm-foldDown"/, 'pointing the way it opens');
+  assert.equal(pane.view.headerFolded, true);
+
+  // A click asks for the other way: the setting, which the list follows once it is saved.
+  chevron.click();
+  assert.equal(asked, 1);
+  assert.equal(on.root.classList.contains('folded'), true);
+  pane.setView({ listView: { headerFolded: false } });
+  assert.equal(on.root.classList.contains('folded'), false);
+  assert.equal(chevron.getAttribute('aria-expanded'), 'true');
 });
 
 test('the list beside a conversation folds what the contact list folded, and keeps no copy of its own', (t) => {
@@ -289,6 +318,7 @@ test('the list is grouped and sorted as the contact list is, with every project 
     hidden: [],
     pinned: [],
     projectGroups: {},
+    headerFolded: false,
   });
   assert.deepEqual(paneView({ listView: { groupBy: 'status', sortBy: 'recent', project: 'api' } }), {
     groupBy: 'status',
@@ -297,7 +327,10 @@ test('the list is grouped and sorted as the contact list is, with every project 
     hidden: [],
     pinned: [],
     projectGroups: {},
+    headerFolded: false,
   });
+  // Folded in the contact list, folded here: one setting.
+  assert.equal(paneView({ listView: { headerFolded: true } }).headerFolded, true);
   // A project pinned in the contact list is pinned here too.
   assert.deepEqual(paneView({ listView: { pinned: ['shop'] } }).pinned, ['shop']);
 });
@@ -312,6 +345,7 @@ test('a project hidden from the contact list is still in the list beside a conve
     hidden: [],
     pinned: [],
     projectGroups: {},
+    headerFolded: false,
   });
 
   // Whatever the contact list leaves out, a conversation has its own contact in the list beside it.

@@ -12,6 +12,19 @@ import { listIcon, smallIcon } from '../lib/icons.js';
  * @property {() => string} icon
  */
 
+/**
+ * Says on the chevron that folds the rows away whether they are folded, and what a click does: it points up to fold
+ * them, and down to show them again. Over the contact list and beside a conversation, which fold by one setting.
+ * @param {HTMLElement} chevron
+ * @param {boolean} folded
+ * @param {{ fold: string, show: string }} says  what pointing at it says while it folds, and while it shows
+ */
+export function showFoldChevron(chevron, folded, says) {
+  chevron.innerHTML = (folded ? smallIcon.foldDown : smallIcon.foldUp)();
+  chevron.title = folded ? says.show : says.fold;
+  chevron.setAttribute('aria-expanded', String(!folded));
+}
+
 /** "Add a contact (⌘N)", or without the keys where there are none. */
 const withKeys = (title, keys) => (keys ? `${title} (${keys})` : title);
 

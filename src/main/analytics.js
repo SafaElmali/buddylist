@@ -680,8 +680,15 @@ export const COUNTED = Object.freeze({
  */
 const NOT_SETTINGS = Object.freeze(['theme', 'contactsPane', 'openIn', 'projectsFolder', 'listView']);
 
-/** How the contact list is laid out, from its View menu. Its pinned projects are counted as projects pinned. */
-const LIST_VIEW = Object.freeze(['groupBy', 'sortBy', 'project', 'hidden']);
+/**
+ * How the contact list is laid out, from its ... menu, and whether what is over it is folded, from Tools, a
+ * conversation's View menu or the chevrons over both lists. Its pinned projects are counted as projects pinned.
+ */
+const LIST_VIEW = Object.freeze(['groupBy', 'sortBy', 'project', 'hidden', 'headerFolded']);
+
+/** What a setting says now, by the name changedSettings gives it: a part of the list's layout by its own. */
+const valueOf = (settings, setting) =>
+  setting.startsWith('listView.') ? listView(settings)[setting.slice('listView.'.length)] : settings[setting];
 
 const differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
 
@@ -855,7 +862,7 @@ export class Analytics {
         }
         continue;
       }
-      const on = after[setting];
+      const on = valueOf(after, setting);
       this.capture('setting changed', { setting, ...(typeof on === 'boolean' && { on }) });
     }
     for (const [list, thing] of KEPT_LISTS) {
