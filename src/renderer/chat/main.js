@@ -401,6 +401,7 @@ const contacts = new ContactsPane($('#contacts-pane'), {
     isMenuOpen()
       ? closeMenu()
       : toggleMenu(button, () => viewItems(contacts.view, (patch) => api.app.updateSettings({ listView: patch }))),
+  fold: () => toggleShortcuts(),
   resized: (width) => api.app.updateSettings({ contactsPane: { width } }),
 });
 // The chats of this folder, as tabs over the conversation. Picking one shows its conversation in this window.
@@ -1402,6 +1403,12 @@ const showNav = () =>
     spending: () => api.spending.open(),
   });
 
+/**
+ * The rows over the list folded away, or back: in every list, the contact list's own too, where what is over it
+ * folds into one line, as it is one setting.
+ */
+const toggleShortcuts = () => api.app.updateSettings({ listView: { headerFolded: !contacts.view.headerFolded } });
+
 /** Your contacts beside the conversation, or not: in every conversation window, as it is a setting. */
 const toggleContacts = () => api.app.updateSettings({ contactsPane: { shown: !contacts.shown } });
 
@@ -2330,6 +2337,8 @@ function viewMenu() {
       checked: contacts.shown,
       action: toggleContacts,
     },
+    // Its chevron does the same.
+    { label: 'Show shortcuts over contacts', checked: !contacts.view.headerFolded, action: toggleShortcuts },
     { separator: true },
     // Beside a project's manager, first what it oversees and what it knows of it.
     ...(ctx.contact?.manages

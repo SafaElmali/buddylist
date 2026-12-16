@@ -344,14 +344,15 @@ export class Element {
   }
 }
 
-/** Each part of a selector such as `.st-fold.open`, `button[aria-expanded="true"]` or `.menu-item:not(.disabled)`,
- * against one element. */
+/** Each part of a selector such as `.st-fold.open`, `#reviews`, `button[aria-expanded="true"]` or
+ * `.menu-item:not(.disabled)`, against one element. */
 function matchesOne(node, part) {
   for (const [, not] of part.matchAll(/:not\(([^)]*)\)/g)) if (node.matches(not)) return false;
   part = part.replace(/:not\([^)]*\)/g, '');
   const tag = part.match(/^[a-z][a-z0-9-]*/i)?.[0];
   if (tag && node.tagName !== tag.toUpperCase()) return false;
   for (const [, name] of part.matchAll(/\.([\w-]+)/g)) if (!node.classList.contains(name)) return false;
+  for (const [, id] of part.matchAll(/#([\w-]+)/g)) if (node.getAttribute('id') !== id) return false;
   for (const [, name, , value] of part.matchAll(/\[([\w-]+)(="([^"]*)")?\]/g)) {
     if (!node.hasAttribute(name)) return false;
     if (value !== undefined && node.getAttribute(name) !== value) return false;

@@ -1883,10 +1883,17 @@ test('the settings a change made different are named, and the list’s layout by
     theme: 'dark',
     openIn: 'zed',
     contactsPane: { shown: false, width: 300 },
-    listView: { sortBy: 'recent', pinned: ['shop'] },
+    listView: { sortBy: 'recent', pinned: ['shop'], headerFolded: true },
     env: [{ name: 'API_KEY', value: 'two' }],
   };
-  assert.deepEqual(changedSettings(before, after), ['sounds', 'branchPrefix', 'env', 'voiceSend', 'listView.sortBy']);
+  assert.deepEqual(changedSettings(before, after), [
+    'sounds',
+    'branchPrefix',
+    'env',
+    'voiceSend',
+    'listView.sortBy',
+    'listView.headerFolded',
+  ]);
   assert.deepEqual(changedSettings(before, structuredClone(before)), []);
 });
 
@@ -1910,6 +1917,25 @@ test('a change of settings counts what it changed: a setting, a project pinned, 
     ['contacts pane toggled', { shown: false }],
     ['setting changed', { setting: 'sounds', on: false }],
     ['setting changed', { setting: 'branchPrefix' }],
+  ]);
+});
+
+test('folding what is over the contact lists counts as a setting changed, folded or open, and nothing else', () => {
+  const { analytics } = setup();
+  const counts = [];
+  analytics.capture = (event, properties = {}) => counts.push([event, properties]);
+  const open = { listView: { sortBy: 'name', project: 'secret-project' } };
+  const folded = { listView: { ...open.listView, headerFolded: true } };
+  analytics.settingsChanged(open, folded);
+  analytics.settingsChanged(folded, open);
+  analytics.settingsChanged(folded, structuredClone(folded));
+  // The rest of the layout, a project's name too, says nothing about it.
+  analytics.settingsChanged(open, { listView: { ...open.listView, sortBy: 'recent' } });
+
+  assert.deepEqual(counts, [
+    ['setting changed', { setting: 'listView.headerFolded', on: true }],
+    ['setting changed', { setting: 'listView.headerFolded', on: false }],
+    ['setting changed', { setting: 'listView.sortBy' }],
   ]);
 });
 

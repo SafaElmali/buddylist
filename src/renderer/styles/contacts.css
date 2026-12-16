@@ -117,9 +117,7 @@
 }
 
 .demo-badge {
-  position: absolute;
-  top: 5px;
-  right: 6px;
+  flex: none;
   padding: 0 5px;
   border-radius: 7px;
   background: #d9643a;
@@ -178,6 +176,75 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* ---- the corner: the DEMO badge, and the chevron that folds all of it, with the rows under it and the tip
+   under the list, into one line ---------------------------------------------------------------- */
+.cl-corner {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cl-corner .cl-fold {
+  width: 20px;
+  height: 18px;
+}
+
+.header-folded .cl-nav,
+.header-folded .cl-footer {
+  display: none;
+}
+
+.header-folded .cl-header {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 3px 5px 3px 6px;
+}
+
+.header-folded .cl-header .dp {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  border-radius: 5px;
+}
+
+.header-folded .cl-header .dp-inner {
+  border-radius: 3px;
+}
+
+.header-folded .me-pm {
+  display: none;
+}
+
+.header-folded .cl-corner {
+  position: static;
+  flex: none;
+}
+
+.header-folded .me-reviews {
+  flex: none;
+  height: 20px;
+  gap: 3px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+
+.header-folded .me-reviews:hover {
+  border-color: var(--hover-border);
+  background: var(--hover-bg);
+}
+
+.header-folded .me-reviews:hover .me-reviews-text {
+  text-decoration: none;
+}
+
+.header-folded .me-reviews-words {
+  display: none;
 }
 
 /* ---- search + add contact ---------------------------------------------------------------- */

@@ -547,6 +547,12 @@ export const smallIcon = named('sm', {
     `<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="5.8" cy="5.8" r="4" fill="#e8f2ff" stroke="${INK}" stroke-width="1.3"/><path d="m8.8 8.8 4 4" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   addContact: () =>
     `<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">${buddy('online').replace(/<svg[^>]*>|<\/svg>/g, '')}<circle cx="15" cy="5.5" r="4.2" fill="#2a8bd8" stroke="#fff" stroke-width="1"/><path d="M15 3.4v4.2M12.9 5.5h4.2" stroke="#fff" stroke-width="1.4"/></svg>`,
+  /** Folds away what is over a contact list. */
+  foldUp: () =>
+    `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  /** Shows it again. */
+  foldDown: () =>
+    `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   /** The contact list's own menu. */
   more: () =>
     `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="${INK}"><circle cx="3.2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="12.8" cy="8" r="1.5"/></g></svg>`,

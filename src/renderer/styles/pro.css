@@ -855,6 +855,7 @@
   --draw-maximize: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><path d='M9.4 2.6h4v4M6.6 13.4h-4v-4M13.4 2.6 9 7M2.6 13.4 7 9'/></svg>");
   --draw-minimize: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><path d='M3 9h4v4M13 7H9V3M9 7l4.4-4.4M7 9l-4.4 4.4'/></svg>");
   --draw-chevron-down: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='m4 6 4 4 4-4'/></svg>");
+  --draw-chevron-up: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='m4 10 4-4 4 4'/></svg>");
   --draw-arrow-left: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><path d='M7 3.4 2.4 8 7 12.6M2.8 8h10.8'/></svg>");
   --draw-arrow-right: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><path d='M9 3.4 13.6 8 9 12.6M13.2 8H2.4'/></svg>");
   --draw-arrow-up: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><path d='M3.4 7 8 2.4 12.6 7M8 2.8v10.8'/></svg>");
@@ -972,6 +973,14 @@
 
   [data-icon='sm-more'] {
     --icon: var(--draw-more);
+  }
+
+  [data-icon='sm-foldUp'] {
+    --icon: var(--draw-chevron-up);
+  }
+
+  [data-icon='sm-foldDown'] {
+    --icon: var(--draw-chevron-down);
   }
 
   [data-icon='sm-plus'] {
@@ -1523,7 +1532,8 @@
     text-transform: uppercase;
   }
 
-  & .contacts-pane-menu {
+  & .contacts-pane-menu,
+  & .contacts-pane-fold {
     width: 26px;
     height: 24px;
     border: 0;
@@ -1532,7 +1542,8 @@
   }
 
   & .contacts-pane-menu:hover,
-  & .contacts-pane-menu.open {
+  & .contacts-pane-menu.open,
+  & .contacts-pane-fold:hover {
     background: var(--hover-bg);
     color: var(--text);
   }
@@ -3719,8 +3730,6 @@
   }
 
   & .demo-badge {
-    top: 10px;
-    right: 10px;
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--chip-bg);
@@ -3757,6 +3766,42 @@
   & .me-reviews-icon svg {
     width: 15px;
     height: 15px;
+  }
+
+  & .cl-corner {
+    top: 8px;
+    right: 8px;
+    gap: 6px;
+  }
+
+  & .cl-corner .cl-fold {
+    width: 26px;
+    height: 24px;
+  }
+
+  /* Folded: one line, as quiet as a sidebar's own heading. */
+  & .header-folded .cl-header {
+    gap: 8px;
+    padding: 7px 8px 7px 14px;
+  }
+
+  & .header-folded .cl-header .dp {
+    width: 24px;
+    height: 24px;
+  }
+
+  & .header-folded .me-reviews {
+    height: 24px;
+    padding: 0 6px;
+    gap: 5px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    box-shadow: none;
+  }
+
+  & .header-folded .me-reviews:hover {
+    background: var(--hover-bg);
   }
 
   & .cl-search {

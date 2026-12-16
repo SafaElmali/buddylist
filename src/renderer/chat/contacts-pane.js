@@ -4,11 +4,14 @@
 // archived one's to read, with the way to restore it over it.
 // The list takes its room from the conversation and gives it back when it is hidden: the
 // window stays where it is, as wide as it is. The bar between the two drags the list wider
-// or narrower. Add project, under the list, is the way to a project that has no contact yet.
+// or narrower. Add project, under the list, is the way to a project that has no contact yet. The chevron
+// over it folds away the rows that open New contact, History, Search and Spending, as the contact list's
+// folds what is over it: one setting.
 import { $ } from '../lib/dom.js';
 import { smallIcon } from '../lib/icons.js';
 import { CONTACTS_PANE_WIDTH, clampPaneWidth, paneView, widthInAddress } from '../../shared/contacts-pane.js';
 import { ContactList } from '../contacts/list.js';
+import { showFoldChevron } from '../contacts/nav.js';
 import { mountSplitter } from './sidebar.js';
 
 // A window that goes on to another contact loads its page again. How far down the list was is kept
@@ -62,6 +65,7 @@ export class ContactsPane {
    * @param {(section: import('../../shared/groups.js').Section, at: { x: number, y: number }) => void} opts.projectMenu  a
    *   project was right-clicked
    * @param {(button: HTMLElement) => void} opts.viewMenu  the "..." over the list was clicked
+   * @param {() => void} opts.fold  the chevron over the list was clicked: the rows over it folded away, or back
    * @param {(width: number) => void} opts.resized  the user dragged the list to another width
    */
   constructor(
@@ -86,6 +90,7 @@ export class ContactsPane {
       menu,
       projectMenu,
       viewMenu,
+      fold,
       resized,
     }
   ) {
@@ -96,6 +101,9 @@ export class ContactsPane {
     const more = $('.contacts-pane-menu', root);
     more.innerHTML = smallIcon.more();
     more.addEventListener('click', () => viewMenu(more));
+    this.chevron = $('.contacts-pane-fold', root);
+    this.chevron.addEventListener('click', fold);
+    this.showFolded(false);
 
     const box = $('.cl-list', root);
     this.list = new ContactList(
@@ -171,9 +179,19 @@ export class ContactsPane {
     this.list.setEmptyProjects(projects);
   }
 
-  /** @param {object} settings  the app's settings: how the contact list is grouped and sorted */
+  /** @param {object} settings  the app's settings: how the contact list is grouped and sorted, and folded */
   setView(settings) {
     this.list.setView(paneView(settings));
+    this.showFolded(this.view.headerFolded);
+  }
+
+  /** @param {boolean} folded  the rows over the list are folded away (see chat.css) */
+  showFolded(folded) {
+    this.root.classList.toggle('folded', folded);
+    showFoldChevron(this.chevron, folded, {
+      fold: 'Fold away New contact, History, Search and Spending',
+      show: 'Show New contact, History, Search and Spending',
+    });
   }
 
   /** Takes the mark off the row a menu was opened for. */

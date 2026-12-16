@@ -1,6 +1,7 @@
 // How the contact list is laid out: what its contacts are grouped by, which
 // project it is narrowed down to, which projects are put out of sight or pinned
-// on top or put in one of your groups, and the order of the contacts in a section.
+// on top or put in one of your groups, the order of the contacts in a section, and
+// whether what is over the list is folded into one line.
 // It is kept with the settings, so the list comes back the way it was left.
 import { contactSections } from './groups.js';
 import { inTeamOf, ledBy } from './managers.js';
@@ -15,6 +16,9 @@ import { THIS_COMPUTER } from './projects.js';
  * @property {string[]} pinned  the projects listed before the others, grouped by project
  * @property {Record<string, string>} projectGroups  the group of yours each project is listed under, grouped by
  *   project: by the project's name, the group's id
+ * @property {boolean} headerFolded  what is over the list is folded away: in the contact list, your picture, personal
+ *   message, the pull requests line and the rows that open New contact, History, Search and Spending fold into one
+ *   line with your name, status and the count, and the tip under the list goes; beside a conversation, those rows go
  */
 
 /** What the list can be grouped by, as the menu offers it. */
@@ -78,6 +82,7 @@ export const DEFAULT_LIST_VIEW = Object.freeze({
   hidden: Object.freeze([]),
   pinned: Object.freeze([]),
   projectGroups: Object.freeze({}),
+  headerFolded: false,
 });
 
 // Nobody hides or pins this many projects by hand.
@@ -114,6 +119,7 @@ export function listView(settings) {
     hidden: names(view?.hidden),
     pinned: names(view?.pinned),
     projectGroups: groupsOf(view?.projectGroups),
+    headerFolded: view?.headerFolded === true,
   };
 }
 
@@ -136,6 +142,7 @@ export function cleanListView(patch, settings) {
       hidden: 'hidden' in asked ? names(asked.hidden) : current.hidden,
       pinned: 'pinned' in asked ? names(asked.pinned) : current.pinned,
       projectGroups: 'projectGroups' in asked ? groupsOf(asked.projectGroups) : current.projectGroups,
+      headerFolded: 'headerFolded' in asked ? asked.headerFolded === true : current.headerFolded,
     },
   };
 }
