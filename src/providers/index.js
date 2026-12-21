@@ -49,7 +49,12 @@ export function createProviders({
   const providers = new Map();
   const all = [
     createClaudeProvider(app, { tools, cliPath: () => cliPath('claude'), accounts: (id) => accounts('claude', id) }),
-    createCodexProvider({ tools, cliPath: () => cliPath('codex'), reloadPath }),
+    createCodexProvider({
+      tools,
+      cliPath: () => cliPath('codex'),
+      reloadPath,
+      accounts: (id) => accounts('codex', id),
+    }),
     createGeminiProvider({ tools, cliPath: () => cliPath('gemini'), reloadPath }),
     createOpencodeProvider({ tools, cliPath: () => cliPath('opencode'), reloadPath }),
     createHermesProvider({ tools, cliPath: () => cliPath('hermes'), reloadPath }),

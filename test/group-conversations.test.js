@@ -5981,8 +5981,10 @@ test('a guest that takes a conversation over shows its own login’s limits ther
   assert.deepEqual([host.account, host.limits], ['in-use', own], 'the login Codex is in, not the host’s');
   assert.deepEqual(app.events('limits').at(-1), { type: 'limits', limits: own, account: 'in-use' });
 
-  // One a fallback pinned to another login goes on in that one.
-  store.updateContact(opus.id, { provider: 'codex', fallbackManaged: true, accountId: 'pinned' });
+  // One a fallback pinned to another login goes on in that one. Claude's are; a Codex conversation stays in the login
+  // it started in instead (see accountPerConversation).
+  store.setLimits('claude', 'pinned', pinned);
+  store.updateContact(opus.id, { provider: 'claude', fallbackManaged: true, accountId: 'pinned' });
   conversations.invite(claude.id, opus.id);
   conversations.setAnswerOrder(claude.id, [opus.id, claude.id]);
   await conversations.uninvite(claude.id, claude.id);

@@ -40,6 +40,7 @@ export const contextText = (context) =>
  * @property {() => { used: number, size: number } | null} context  what the meter knows
  * @property {() => void} openFolder
  * @property {(anchor: HTMLElement, picked: () => void) => void} switchAccount
+ * @property {() => void} openAccounts  Settings > Accounts, for an account a conversation stays in
  * @property {() => void} showContext
  * @property {() => Promise<void>} showServers  resolves when the dialog is closed
  */
@@ -147,6 +148,7 @@ export class Session {
       case 'folder':
         return handlers.openFolder();
       case 'account':
+        if (this.ctx.provider?.accountPerConversation) return handlers.openAccounts();
         return handlers.switchAccount(row, () => this.#ask('accounts', () => handlers.accounts(this.ctx.provider.id)));
       case 'context':
         return handlers.showContext();
@@ -180,15 +182,16 @@ export class Session {
 
   #accountRow() {
     const { provider, participants } = this.ctx;
-    const account = this.#known.accounts?.find((one) => one.inUse);
+    // The login the window was told the agent is in: the one in use, one a fallback keeps it in, or for a conversation
+    // that stays in the account it started in, that one (see setLimits).
+    const { account: login } = participants[0];
+    const account = this.#known.accounts?.find((one) => (login === undefined ? one.inUse : one.id === login));
     const failed = this.#failed.accounts;
     const text = account ? accountName(account) : failed || 'Asking...';
-    return html`<button
-      class="session-row"
-      type="button"
-      data-do="account"
-      title="The ${provider.name} account ${participants[0].name} answers in. Click to switch."
-    >
+    const title = provider.accountPerConversation
+      ? `The ${provider.name} account ${participants[0].name} answers in. A conversation stays in the account it started in. Click for Accounts.`
+      : `The ${provider.name} account ${participants[0].name} answers in. Click to switch.`;
+    return html`<button class="session-row" type="button" data-do="account" title="${title}">
       ${raw(buddy('online', 14))}
       <span class="session-main${account ? '' : ' session-none'}">${text}</span>
       <span class="session-aside">${provider.name}</span>

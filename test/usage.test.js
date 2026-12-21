@@ -748,7 +748,11 @@ test('Claude and Codex say how full they are, and a provider whose agent can’t
   assert.equal(gemini.usage, undefined);
 });
 
-test('Claude can be signed in to more than one account, and a provider with one login can’t', () => {
+test('Claude and Codex can be signed in to more than one account, and a provider with one login can’t', () => {
   assert.equal(claude.accounts, true);
-  assert.equal(codex.accounts, undefined);
+  assert.equal(codex.accounts, true);
+  // A Codex conversation stays in the account it started in; a Claude one moves to the one put in use.
+  assert.equal(codex.accountPerConversation, true);
+  assert.equal(claude.accountPerConversation, undefined);
+  assert.equal(gemini.accounts, undefined);
 });

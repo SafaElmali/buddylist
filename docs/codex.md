@@ -11,6 +11,8 @@ codex login
 
 Not signed in, Codex’s answer to your message ends with how to sign in. Once you have run `codex login`, send your message again: the Codex that is running reads the new login itself, so nothing needs a restart.
 
+**More accounts.** **Settings > Accounts** lists your Codex login beside your Claude ones. **Add account...** under **Codex** signs in another ChatGPT account or workspace through the browser, in a Codex home of its own that shares your `config.toml`, `AGENTS.md`, skills, rules, plugins and conversations. **Use** puts one in use for new conversations: a conversation stays in the account it started in, as Codex can't carry it to another. See [Codex accounts](accounts.md#codex-accounts).
+
 It isn't bundled, because its binary is over 300 MB. The app finds `codex` on your `PATH` (your login shell’s, on a Mac or Linux); set `BUDDYLIST_CODEX_CLI` to use a different one. Installed it while buddylist was open? Your next message finds it: when the program isn’t on the `PATH`, buddylist reads your `PATH` again before it gives up, as **Check again** in **Settings > Services** does.
 
 **Outside conversations.** **History** over the contact list has **From Codex**, with your local terminal, desktop and editor threads grouped by folder. Search by title, first message, project or branch; a Codex contact’s own History also searches what was said in that folder’s threads. **Add a contact here** selects Codex and that folder. **Continue in a new contact there** forks the thread through Codex, so the original stays unchanged. Archived threads and buddylist’s own sessions and suggestions are excluded. Reading starts no conversation and runs no turn. If the CLI is missing or too old, History explains why; update it with `npm install -g @openai/codex`. See [Conversations from your terminal](conversations.md#conversations-from-your-terminal).
@@ -27,7 +29,7 @@ You get the same windows as with Claude:
 - Nudge to stop
 - conversations that pick up where they left off
 - suggested replies, using the small model your Codex account lists (or the conversation's model when it lists none): the message you would send next, grey in the empty box for **Tab**, and buttons after questions (controlled by **Suggest replies** in Settings)
-- the **meter** at the end of the status bar, or `/context`: how full the context window is, how much of your plan's limits is used, and under **Usage credits** the credits you have left past them
+- the **meter** at the end of the status bar, or `/context`: how full the context window is, how much of your plan's limits is used, and under **Usage credits** the credits you have left past them. The popover names the account, and says when the conversation stays in another than the one in use
 
 Codex has its own **Permission mode** menu, under **Conversation** and in the mode badge under the conversation:
 

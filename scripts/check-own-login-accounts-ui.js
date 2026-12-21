@@ -123,41 +123,49 @@ try {
       );
       await page.evaluate(() => window.messenger.settings.open({ section: 'accounts' }));
       const card = page
-        .locator('.st-account-card')
-        .filter({ has: page.locator('.st-card-head b', { hasText: /^Claude$/ }) });
-      await card.getByRole('button', { name: 'Refresh', exact: true }).waitFor();
+        .locator('.st-accounts-service')
+        .filter({ has: page.locator('.st-accounts-head h2', { hasText: /^Claude$/ }) });
+      await card.locator('.st-account').first().waitFor();
+      const rows = card.locator('.st-account');
+      // The terminal login's line, unfolded to what is used of each limit and how its sign-in stands.
+      const terminal = rows.nth(0);
+      await terminal.locator('.st-account-fold').click();
       await page.waitForFunction(
         () =>
           document.querySelector('.st-account-quota')?.textContent.includes('Last checked') ||
           document.querySelector('.st-account-quota')?.textContent.includes('Updated')
       );
-      const rows = card.locator('.st-account');
-      assert.equal(await rows.count(), 2);
-      const terminal = rows.nth(0),
-        copy = rows.nth(1);
-      assert.match(await terminal.innerText(), /The login Claude Code uses in your terminal/);
       const text = await terminal.innerText();
       assert.ok(!text.includes('synthetic-secret'));
       if (scenario === 'same-account') {
+        // The added copy of the same login is drawn once, as the terminal login, in use, with the copy in its menu.
+        assert.equal(await rows.count(), 1, `${look} ${scenario}: ${await card.innerText()}`);
         assert.match(text, /fixture@example.test/);
+        assert.match(text, /Terminal login/);
+        assert.match(text, /In use/);
         assert.match(text, /52% used/);
         assert.match(text, /21% used/);
         assert.match(text, /Signed in/);
-        assert.match(await copy.innerText(), /same account as terminal login/);
-        assert.equal(await copy.getByRole('button', { name: 'Use', exact: true }).count(), 0);
-      } else if (scenario === 'signed-out') {
-        assert.match(text, /Terminal login/);
-        assert.match(text, /Signed out/);
-        assert.match(text, /claude auth login/);
-      } else if (scenario === 'keychain-unreadable') {
-        assert.match(text, /fixture@example.test/);
-        assert.match(text, /Sign-in not confirmed/);
-        assert.match(text, /could not read the macOS Keychain/);
-        assert.ok(!(await copy.innerText()).includes('same account as'));
+        await terminal.locator('.st-account-more').click();
+        await page.locator('.popup .menu-label', { hasText: 'Forget the copy added here' }).waitFor();
+        await page.keyboard.press('Escape');
       } else {
-        assert.match(text, /Signed in/);
-        assert.match(text, /limiting usage checks/);
-        assert.match(text, /Retry after/);
+        // Signed in as the same login, the added one is drawn as the terminal login's line too.
+        const lines = scenario === 'rate-limited' ? 1 : 2;
+        assert.equal(await rows.count(), lines, `${look} ${scenario}: ${await card.innerText()}`);
+        if (scenario === 'signed-out') {
+          assert.match(text, /Terminal login/);
+          assert.match(text, /Signed out/);
+          assert.match(text, /claude auth login/);
+        } else if (scenario === 'keychain-unreadable') {
+          assert.match(text, /fixture@example.test/);
+          assert.match(text, /Sign-in not confirmed/);
+          assert.match(text, /could not read the macOS Keychain/);
+        } else {
+          assert.match(text, /Signed in/);
+          assert.match(text, /limiting usage checks/);
+          assert.match(text, /Retry after/);
+        }
       }
       await terminal.scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(output, `${look}-${scenario}.png`), animations: 'disabled' });

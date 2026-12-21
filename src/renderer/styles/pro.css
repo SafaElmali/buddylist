@@ -4325,7 +4325,7 @@
     outline-offset: -3px;
   }
 
-  & .st-card {
+  & :is(.st-card, .st-account-list) {
     border-radius: 8px;
   }
 

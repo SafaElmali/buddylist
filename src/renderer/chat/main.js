@@ -661,6 +661,7 @@ const session = new Session(sidePane, ctx, {
   context: () => meter.context,
   openFolder: () => openFolder(ctx.contactId),
   switchAccount: (anchor, picked) => openAccountMenu(anchor, ctx.provider, { picked }),
+  openAccounts: () => api.settings.open({ section: 'accounts' }),
   showContext: () => meter.show(ctx.contactId),
   showServers: () => showMcpServers(),
 });

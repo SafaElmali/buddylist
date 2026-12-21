@@ -457,8 +457,9 @@
  * @property {ExtraUsage} [extra]    what is spent past the limits. Left out where the provider says nothing of it
  * @property {string} [account]      whose login it is, as the provider names it: an email address, with its
  *   organization and plan where it says them ("me@example.com (Acme · Team)"). Left out where it doesn't say
- * @property {true} [pinned]           added by the app: a fallback keeps the participant in another of its provider's
- *   logins than the one in use, which these limits are of
+ * @property {true} [pinned]           added by the app: the participant is in another of its provider's logins than the
+ *   one in use, which these limits are of: a fallback keeps it there, or its conversation stays in the one it started
+ *   in (see accountPerConversation)
  */
 
 /**
@@ -479,10 +480,14 @@
  * '' is the user's own, the one the CLI uses in a terminal.
  * @typedef {Object} AccountOps
  * @property {(dir: string) => Promise<AccountStatus>} status  never rejects
- * @property {(dir: string, opts: { way: string, signal?: AbortSignal }) => Promise<import('./setup.js').SignInResult>} signIn
- *   signs a login in through the browser, as the provider's own `signIn` does. `way`: one of the descriptor's `signIn`
+ * @property {(dir: string, opts: { way: string, signal?: AbortSignal, open?: (url: string) => void }) => Promise<import('./setup.js').SignInResult>} signIn
+ *   signs a login in through the browser, as the provider's own `signIn` does. `way`: one of the descriptor's
+ *   `signIn`. `open`: opens the page to sign in on, for a provider whose CLI doesn't open it itself
  * @property {(dir: string) => Promise<void>} signOut  forgets the login, where the CLI keeps it outside the folder too
  * @property {(dir: string) => void} prepare  makes a folder ready to be used, sharing what the user set up in their own
+ * @property {(dir: string) => void} [forget]  removes a removed login's folder, keeping what the provider still needs
+ *   of it; the whole folder goes where it is left out
+ * @property {(dir: string, platform?: string) => string} [command]  what runs its CLI in a login in a terminal
  * @property {(dir: string) => Promise<object>} [quota] read-only identity and quota snapshot, without sending a prompt
  * @property {(dir: string) => Promise<UsageLimit[] | null>} [limits]  how much of its plan's limits a login has used,
  *   asked of it: none where it has no plan, null where it couldn't be asked. Never rejects
@@ -506,6 +511,7 @@
  * @property {(tried: Set<string>) => Account | null} next  another to go on in, none of the ones `tried`
  *   by id; null when there is none
  * @property {(id: string) => void} use  puts one in use, for every session from its next message on
+ * @property {(id: string) => Account | null} [of]  one of them by id; null for one that is gone
  * @property {() => boolean} [proactive] whether to check at the next ordinary turn
  * @property {(session: object) => (() => void)} [watch] register an ordinary session for safe-boundary coordination
  * @property {(session: object, dispatch: () => void, valid: () => boolean) => void} [beforeTurn] optional proactive gate; absent for pinned fallbacks
@@ -582,6 +588,9 @@
  * @property {string} [accountId] the account a fallback's continuation is pinned to (empty for the terminal login).
  *   Only with `fallbackManaged`; without one, the session is in the account in use
  * @property {boolean} [fallbackManaged] suppress provider-level automatic account retries
+ * @property {string | null} [login]  for a provider with `accountPerConversation`, the login its session was started
+ *   in, by id ('' for the terminal login): the one it resumes in. Unset for one started before that was kept, which
+ *   was in the terminal login
  * @property {string} cwd
  * @property {string} [model]
  * @property {string | null} [effort]    the effort level to answer with; the model's own if unset
@@ -707,6 +716,11 @@
  * @property {boolean} [accounts]           the app can sign it in to more than one account, and a conversation
  *   can go on in another when one reaches a limit (see {@link Provider}'s `accounts`); left out by a provider
  *   with one login
+ * @property {boolean} [opensSignInPage]  with `accounts`, signing one in waits on a page the app opens in the browser,
+ *   rather than one its CLI opens: the app can open it again
+ * @property {boolean} [accountPerConversation]  with `accounts`, a conversation stays in the login it started in:
+ *   putting another in use is for the conversations started after, and none goes on in another at a limit. Codex's
+ *   can't move, as the reasoning it sends back is only taken from the organization it was made in
  * @property {string} loginHint             plain text, shown when sign-in fails
  */
 
@@ -744,12 +758,13 @@
  * @property {(message: string) => Promise<string>} [nameTask]  a few words for the task a message asks for,
  *   from a quick model of its own, for a contact's branch to be named after (see main/branch-naming.js).
  *   Left out by a provider that has none to ask; the words of the message then stand in.
- * @property {(reply: string, opts?: { asks?: boolean, model?: string }) => Promise<string[]>} [suggestReplies]  what
+ * @property {(reply: string, opts?: { asks?: boolean, model?: string, login?: string }) => Promise<string[]>} [suggestReplies]  what
  *   the user might send after a reply, from a quick model of its own (see suggest-replies.js). To one that `asks`
  *   them something, a few replies for the conversation to offer under it; to any other, the one message they would
  *   most likely send next, for the empty message box (see main/conversations.js). `model`: the conversation's, for
- *   a provider whose account may have no quick model to ask instead. None when the model sees nothing to say. Left
- *   out by a provider that has none to ask.
+ *   a provider whose account may have no quick model to ask instead. `login`: the one the conversation is in, for a
+ *   provider with `accountPerConversation`; the one in use where it is left out. None when the model sees nothing to
+ *   say. Left out by a provider that has none to ask.
  * @property {() => Promise<import('./setup.js').Setup>} [checkSetup]  whether its CLI is on this computer and
  *   signed in, asked without starting a session (see setup.js). The welcome wizard lists the answer, with what
  *   to do about it; left out, the wizard says it could not be checked.

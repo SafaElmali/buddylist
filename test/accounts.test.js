@@ -400,11 +400,23 @@ test('the next account to go on in is the one after the one in use, round from t
 });
 
 test('the user’s own login goes by its address once that is known', async () => {
-  const { accounts } = setUp();
+  const { accounts, fake } = setUp({ settings: { claude: { added: [{ id: 'work', email: 'work@example.com' }] } } });
   const logins = accounts.switchFor('claude');
   assert.equal(logins.current().name, OWN_LOGIN);
   await accounts.start('claude');
   assert.equal(logins.current().name, 'me@example.com');
+  assert.equal(fake.done.prepared.length, 1, 'the added one shares what was set up since');
+});
+
+test('with no account added, starting asks nobody: the list asks the user’s own once it is shown', async () => {
+  const { accounts, fake } = setUp();
+  let asked = 0;
+  const status = fake.ops.status;
+  fake.ops.status = (dir) => (asked++, status(dir));
+  await accounts.start('claude');
+  assert.equal(asked, 0);
+  assert.equal((await accounts.list('claude'))[0].email, 'me@example.com');
+  assert.equal(asked, 1);
 });
 
 test('automatic switching is off until enabled in Settings, persists, and can be disabled again', () => {
@@ -566,7 +578,7 @@ test('the login a service’s sessions are in is the one in use, and the user’
 // The windows' modules reach for the bridge as they load.
 globalThis.window ??= { messenger: {} };
 const { switchableAccounts } = await import('../src/renderer/chat/usage.js');
-const { accountLine } = await import('../src/renderer/settings/accounts.js');
+const { accountLine, accountRows } = await import('../src/renderer/settings/accounts.js');
 
 /** What the switcher shows of each row: which, and whether it is ticked. */
 const switcher = (rows) => switchableAccounts(rows).map(({ id, ticked }) => ({ id, ticked }));
@@ -593,10 +605,14 @@ test('the user’s own login signed in again as an added one is marked as it, an
   assert.deepEqual(store.settings.accounts.claude.added, [added]);
   assert.equal(fake.done.signedOut.length, 0);
   assert.deepEqual(switcher(rows), [{ id: '', ticked: true }]);
-  assert.deepEqual(accountLine(rows[1]), {
-    name: 'me@example.com (Our team · Team)',
-    notes: ['same account as terminal login'],
-  });
+  // The Accounts page draws that login once, as the terminal login, which keeps the copy to be forgotten.
+  const [line, ...more] = accountRows(rows);
+  assert.equal(more.length, 0);
+  assert.deepEqual(
+    line.copies.map((copy) => copy.id),
+    [added.id]
+  );
+  assert.deepEqual(accountLine(line), { name: 'me@example.com', notes: ['Our team', 'Team', 'Terminal login'] });
 });
 
 test('with the twin in use, the user’s own row is ticked in its place and puts the user’s own in use', async () => {
@@ -611,7 +627,14 @@ test('with the twin in use, the user’s own row is ticked in its place and puts
   assert.equal(own.id, '');
   assert.equal(own.ticked, true, 'the check mark stays');
   assert.equal(own.inUse, false, 'so picking it is a switch');
-  assert.deepEqual(accountLine(rows[1]).notes, ['same account as terminal login', 'in use']);
+  // On the Accounts page, the terminal login's line is the one in use, with the copy in its menu.
+  const [line, ...more] = accountRows(rows);
+  assert.equal(more.length, 0);
+  assert.equal(line.inUse, true);
+  assert.deepEqual(
+    line.copies.map((copy) => copy.id),
+    ['twin']
+  );
   accounts.use('claude', own.id);
   assert.equal(accounts.loginOf('claude'), '');
   assert.deepEqual(switcher(await accounts.list('claude')), [{ id: '', ticked: true }]);
@@ -642,7 +665,14 @@ test('two added rows of the same login: the later one is marked as the first, wh
     { id: '', ticked: false },
     { id: 'a', ticked: true },
   ]);
-  assert.deepEqual(accountLine(rows[2]).notes, ['same account as one above', 'in use']);
+  // And the page has the first added one's line in use, keeping the later one to be forgotten.
+  assert.deepEqual(
+    accountRows(rows).map(({ id, inUse, copies }) => ({ id, inUse, copies: copies.map((copy) => copy.id) })),
+    [
+      { id: '', inUse: false, copies: [] },
+      { id: 'a', inUse: true, copies: ['b'] },
+    ]
+  );
   // And both, once the user's own is that login too.
   fake.signedIn.set('', team);
   assert.deepEqual(

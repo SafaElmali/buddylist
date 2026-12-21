@@ -495,13 +495,22 @@ export function registerIpc({
   handleWithPath(REQUESTS.accountsList, (_e, id, check) => accounts.list(String(id), { check: check === true }));
   // "Add account...": the service's own sign-in, in the browser, for a login of its own. It waits there
   // for as long as the user takes, but not for longer than the window that asked is there.
-  handleWithPath(REQUESTS.accountsAdd, (event, id, way) => {
+  /** A service's sign-in, called off when the window that asked is gone: its id, and one of its ways to sign in. */
+  const signingIn = (event, id, way) => {
     const provider = providers.descriptor(id);
     const ways = provider.signIn ?? [];
     event.sender.once('destroyed', () => accounts.cancelAdd(provider.id));
-    return accounts.add(provider.id, (ways.find((one) => one.id === way) ?? ways[0])?.id ?? '');
-  });
+    return [provider.id, (ways.find((one) => one.id === way) ?? ways[0])?.id ?? ''];
+  };
+  handleWithPath(REQUESTS.accountsAdd, (event, id, way) => accounts.add(...signingIn(event, id, way)));
   handle(REQUESTS.accountsCancelAdd, (_e, id) => accounts.cancelAdd(String(id)));
+  // Sign in... on an added account that is signed out: the same sign-in, in its own folder.
+  handleWithPath(REQUESTS.accountsSignInAgain, (event, id, accountId, way) => {
+    const [provider, how] = signingIn(event, id, way);
+    return accounts.signInAgain(provider, String(accountId ?? ''), how);
+  });
+  // "Open the page again", while Codex waits for its sign-in page.
+  handle(REQUESTS.accountsReopenSignIn, (_e, id) => accounts.reopenSignIn(String(id)));
   handle(REQUESTS.accountsUse, (_e, id, accountId) => accounts.use(String(id), String(accountId || '')));
   handleWithPath(REQUESTS.accountsRemove, (_e, id, accountId) => accounts.remove(String(id), String(accountId)));
   handle(REQUESTS.accountsProactive, (_e, id, on, threshold) =>

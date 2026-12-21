@@ -41,11 +41,14 @@ export function fallbacksPage(ctx) {
   const name = (entry) => ctx.providers.find((provider) => provider.id === entry.provider)?.name || entry.provider;
   const paidLabels = { never: 'Never use paid usage', ask: 'Ask before possible charges', allow: 'Allow paid usage' };
   const triggerNames = { session: 'Session limit', weekly: 'Weekly limit', unavailable: 'Service unavailable' };
+  // A fallback of a service whose conversations stay in their account starts in the one in use: it picks none.
+  const picksAccount = (provider) => provider?.accounts && !provider.accountPerConversation;
   const accountNames = new Map();
   const accountRequests = new Map();
   let refreshSummaries = () => {};
   const accountLine = (entry) => {
     const provider = ctx.providers.find((one) => one.id === entry.provider);
+    if (provider?.accountPerConversation) return 'Account in use when the fallback starts';
     if (!provider?.accounts) return 'Uses this service’s CLI login';
     if (entry.account === 'current') return 'Account in use when the fallback starts';
     if (!accountNames.has(entry.provider)) return 'Checking selected account...';
@@ -180,7 +183,7 @@ export function fallbacksPage(ctx) {
           options: [{ value: 'current', label: 'Account currently in use' }],
           onSave: (account) => change({ account }),
         });
-        if (provider.accounts) {
+        if (picksAccount(provider)) {
           api.accounts
             .list(provider.id, true)
             .then((all) => {
@@ -235,14 +238,16 @@ export function fallbacksPage(ctx) {
             }).node,
             model.node
           ),
-          provider.accounts && field('Account', accounts),
+          picksAccount(provider) && field('Account', accounts),
           provider.accounts && row(button('Account settings', () => ctx.go('accounts'))),
           el(
             html`<p class="st-hint">
               ${
-                provider.accounts
-                  ? '“Account currently in use” is resolved when recovery starts. Choosing a named account keeps this rule tied to that account.'
-                  : 'This service uses its CLI login. Manage that sign-in with the service’s own app or command-line tool.'
+                provider.accountPerConversation
+                  ? `A ${provider.name} fallback starts in the account in use when recovery starts, and stays in it.`
+                  : provider.accounts
+                    ? '“Account currently in use” is resolved when recovery starts. Choosing a named account keeps this rule tied to that account.'
+                    : 'This service uses its CLI login. Manage that sign-in with the service’s own app or command-line tool.'
               }
             </p>`
           ),
@@ -360,7 +365,7 @@ export function fallbacksPage(ctx) {
   draw();
   for (const provider of ctx.providers)
     if (
-      provider.accounts &&
+      picksAccount(provider) &&
       policy.entries.some((entry) => entry.provider === provider.id && entry.account !== 'current')
     )
       readAccounts(provider);

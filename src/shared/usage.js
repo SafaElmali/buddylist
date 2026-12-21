@@ -23,10 +23,29 @@ export function tokenCount(tokens) {
  */
 export function accountName({ email, own = true, orgName, plan }) {
   const name = email || (own ? 'Terminal login' : 'An account without an address');
-  const planName = { pro: 'Pro', max: 'Max', ultra: 'Ultra', team: 'Team', enterprise: 'Enterprise' }[plan] || plan;
-  const detail = [orgName, planName].filter(Boolean).join(' · ');
+  const detail = [orgName, planName(plan)].filter(Boolean).join(' · ');
   return detail ? `${name} (${detail})` : name;
 }
+
+/** Claude's plans and Codex's (ChatGPT's), as their services name them. */
+const PLANS = {
+  free: 'Free',
+  go: 'Go',
+  plus: 'Plus',
+  pro: 'Pro',
+  max: 'Max',
+  ultra: 'Ultra',
+  team: 'Team',
+  business: 'Business',
+  enterprise: 'Enterprise',
+  edu: 'Edu',
+};
+
+/**
+ * A plan as its service calls it ("Max" for "max"); one not known here as it was said.
+ * @param {string | null | undefined} plan
+ */
+export const planName = (plan) => (plan ? PLANS[plan] || plan : '');
 
 /**
  * What a conversation in the middle of a turn says when another account is put in use: its agent can't move

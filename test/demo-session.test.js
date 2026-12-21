@@ -1758,10 +1758,11 @@ test('a scripted Claude in the middle of a turn finishes it in the account befor
   assert.equal(events.filter((e) => e.type === 'limits').at(-1).account, undefined);
 });
 
-test('the demo’s Claude has made-up accounts to switch between; a service with one login has none', () => {
+test('the demo’s Claude and Codex have made-up accounts to switch between; a service with one login has none', () => {
   const providers = createProviders({ app: { isPackaged: false }, demo: true });
   assert.equal(typeof providers.accounts('claude')?.limits, 'function');
-  assert.equal(providers.accounts('codex'), null);
+  assert.equal(typeof providers.accounts('codex')?.limits, 'function');
+  assert.equal(providers.accounts('gemini'), null);
 });
 
 // ---- check-ins ------------------------------------------------------------------------------

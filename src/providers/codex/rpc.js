@@ -1,11 +1,15 @@
 // How the app talks to `codex app-server`: JSON-RPC messages, one per line,
 // over the process's stdin and stdout. Either side can ask the other something.
 import { connectProcess, JsonRpcPeer } from '../json-rpc.js';
+import { within } from '../within.js';
 
 export { JsonRpcPeer };
 
 /** Who the app server is told it is talking to. */
 export const CLIENT_INFO = { name: 'buddylist', title: 'buddylist', version: '0.2.0' };
+
+/** An app server started for one question needs neither the user's hooks nor a shell snapshot: no turn is run. */
+export const QUIET = ['features.hooks=false', 'features.shell_snapshot=false'];
 
 /** What installs it, for the user to copy. */
 export const INSTALL_COMMAND = 'npm install -g @openai/codex';
@@ -42,4 +46,39 @@ export function connectAppServer({
     onRequest,
     onClose,
   });
+}
+
+/**
+ * Starts an app server for `work` alone, and stops it after: an answer, or the reason it ended first.
+ * @template T
+ * @param {{ command: string, env?: Record<string, string>, config?: string[], patienceMs: number, who?: string,
+ *   connect?: typeof connectAppServer, refuse?: string }} opts  `refuse`: why a request of the server's is turned down
+ * @param {(rpc: import('../json-rpc.js').RpcConnection) => Promise<T>} work
+ * @returns {Promise<T>}
+ */
+export async function askAppServer(
+  { command, env, config = QUIET, patienceMs, who = 'Codex', connect = connectAppServer, refuse = 'Not supported.' },
+  work
+) {
+  const stopped = Promise.withResolvers();
+  const rpc = connect({
+    command,
+    env,
+    config,
+    onNotification: () => {},
+    onRequest: async () => {
+      throw new Error(refuse);
+    },
+    onClose: stopped.reject,
+  });
+  const run = async () => {
+    await rpc.request('initialize', { clientInfo: CLIENT_INFO, capabilities: null });
+    rpc.notify('initialized');
+    return work(rpc);
+  };
+  try {
+    return await within(Promise.race([run(), stopped.promise]), patienceMs, who);
+  } finally {
+    rpc.close();
+  }
 }

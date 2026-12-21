@@ -17,6 +17,8 @@ export const REQUESTS = Object.freeze({
   accountsProactive: 'accounts:proactive',
   accountsAdd: 'accounts:add',
   accountsCancelAdd: 'accounts:cancel-add',
+  accountsSignInAgain: 'accounts:sign-in-again',
+  accountsReopenSignIn: 'accounts:reopen-sign-in',
   accountsUse: 'accounts:use',
   accountsRemove: 'accounts:remove',
   accountsSwitchOnLimit: 'accounts:switch-on-limit',

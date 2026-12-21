@@ -1,7 +1,6 @@
 // Conversations Codex keeps outside buddylist. Only its app server reads them;
 // continuing explicitly forks one, never resumes or writes into the original.
-import { within } from '../within.js';
-import { CLIENT_INFO, connectAppServer } from './rpc.js';
+import { CLIENT_INFO, askAppServer, connectAppServer } from './rpc.js';
 import { ENTRY_LIMIT, newestEntries, toEntries } from './transcript.js';
 
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -107,23 +106,17 @@ async function entries(rpc, thread) {
  */
 export function codexElsewhere({ command = () => 'codex', connect = connectAppServer, patienceMs = 20000 } = {}) {
   const ask = async (work) => {
-    const stopped = Promise.withResolvers();
-    const rpc = connect({
-      command: command(),
-      config: ['features.hooks=false', 'features.shell_snapshot=false'],
-      onNotification: () => {},
-      onRequest: async () => {
-        throw new Error('Not supported while reading History.');
-      },
-      onClose: stopped.reject,
-    });
-    const run = async () => {
-      await rpc.request('initialize', { clientInfo: CLIENT_INFO, capabilities: null });
-      rpc.notify('initialized');
-      return work(rpc);
-    };
     try {
-      return await within(Promise.race([run(), stopped.promise]), patienceMs, 'Codex History');
+      return await askAppServer(
+        {
+          command: command(),
+          connect,
+          patienceMs,
+          who: 'Codex History',
+          refuse: 'Not supported while reading History.',
+        },
+        work
+      );
     } catch (err) {
       if (err.code === -32601 || /unknown (?:method|variant)|method not found/i.test(err.message)) {
         throw new Error(
@@ -132,8 +125,6 @@ export function codexElsewhere({ command = () => 'codex', connect = connectAppSe
         );
       }
       throw err;
-    } finally {
-      rpc.close();
     }
   };
   const list = (cwd, limit) =>

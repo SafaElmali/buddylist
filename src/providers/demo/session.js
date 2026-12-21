@@ -389,6 +389,10 @@ export class DemoSession extends BaseSession {
     this.emit({
       type: 'ready',
       sessionId: this.contact.sessionId,
+      // A conversation that stays in the login it started in, as Codex's do, says which (see accountPerConversation).
+      ...(this.descriptor.accountPerConversation && {
+        login: (this.contact.sessionId && this.contact.login) ?? this.accounts?.current().id ?? '',
+      }),
       model: this.contact.model || usual?.id || 'demo',
       permissionMode: this.contact.permissionMode,
       commands: this.descriptor.commonCommands,
