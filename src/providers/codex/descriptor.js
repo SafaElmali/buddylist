@@ -53,5 +53,11 @@ export const descriptor = {
   modelPlaceholder: 'Search, or type a model name',
   // The levels every Codex model takes. It says which others each has when it is asked.
   efforts: ['low', 'medium', 'high'],
+  // More accounts are signed in to in the app, each in a Codex home of its own (accounts.js). A conversation stays in the
+  // one it started in.
+  accounts: true,
+  accountPerConversation: true,
+  // Its sign-in waits on a page the app opens (see accounts.js), and can open again.
+  opensSignInPage: true,
   loginHint: 'Open Terminal and run "codex login" (or set OPENAI_API_KEY). Then send your message again.',
 };

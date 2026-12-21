@@ -11,6 +11,8 @@ import { commandRequest, patchRequest, permissionsRequest, planActivity, toResul
 import { descriptor } from './descriptor.js';
 import { mcpAllowance, mcpApprovalRequest, mcpApprovalResponse } from './mcp-approval.js';
 import { extraOf, mergeLimits, planOf, toContext, toFill, toLimits } from './usage.js';
+import { accountEnv, readAccount, readLimits, snapshotsOf, toStatus } from './accounts.js';
+import { accountName } from '../../shared/usage.js';
 import { agentsInstructions, distrust } from './worktree.js';
 import { foldersFromTop } from '../checkout.js';
 import { progressEvents } from './progress.js';
@@ -79,6 +81,9 @@ export class CodexSession extends BaseSession {
    * @param {string} [opts.mainFolder]  for a contact in a worktree, the same folder in the project's main
    *   checkout. Codex can't read the project's settings there, so it is told to trust none of the
    *   worktree (see worktree.js)
+   * @param {import('../contract.js').AccountSwitch | null} [opts.logins]  the Codex logins the app keeps: a new
+   *   thread starts in the one in use, and one picked up resumes in the login it started in (`login` of its contact).
+   *   None, and it is the user's own
    */
   constructor({
     contact,
@@ -90,6 +95,7 @@ export class CodexSession extends BaseSession {
     instructions,
     mainFolder,
     appTools = [],
+    logins = null,
   }) {
     super({
       contact,
@@ -98,6 +104,9 @@ export class CodexSession extends BaseSession {
       instructions: [appTools.length && appToolInstructions(appTools), instructions].filter(Boolean).join('\n\n'),
     });
     this.appTools = appTools;
+    this.logins = logins;
+    /** @type {import('../contract.js').Account} the login the app server was started in */
+    this.account = { id: '', dir: '', name: '' };
     this.bridge = null;
     this.generation = 0;
     this.cliPath = cliPath;
@@ -201,10 +210,11 @@ export class CodexSession extends BaseSession {
     // Read again at every start: the branch's AGENTS.md may have changed since.
     const folders = this.inWorktree ? foldersFromTop(this.contact.cwd) : null;
     this.agentsInstructions = folders ? agentsInstructions(folders) : '';
+    this.account = this.#login();
     const rpc = this.connect({
       command: this.cliPath,
       askedAgain: Boolean(this.reloadPath),
-      env: { ...this.env, ...this.bridge?.codexEnv },
+      env: { ...this.env, ...accountEnv(this.account.dir), ...this.bridge?.codexEnv },
       config: [...(folders ? [distrust(folders)] : []), ...(this.bridge?.codex ?? [])],
       onNotification: (method, params) => {
         if (generation === this.generation) this.#onNotification(method, params);
@@ -244,6 +254,7 @@ export class CodexSession extends BaseSession {
     const { thread, model, reasoningEffort, serviceTier } = await this.#startThread(rpc);
     this.threadId = thread.id;
     this.contact.sessionId = thread.id;
+    if (this.logins) this.contact.login = this.account.id;
     this.defaultModel = (!this.contact.model && model) || null;
     const listed = this.models.length > 0;
     if (!listed) {
@@ -272,6 +283,7 @@ export class CodexSession extends BaseSession {
     this.emit({
       type: 'ready',
       sessionId: thread.id,
+      ...(this.logins && { login: this.account.id }),
       model,
       permissionMode: this.contact.permissionMode,
       // A skill named like one of Codex's own commands is offered once: the command wins.
@@ -323,6 +335,32 @@ export class CodexSession extends BaseSession {
     };
     this.modelsTimer = setInterval(refresh, MODELS_MAX_AGE_MS);
     this.modelsTimer.unref?.();
+  }
+
+  /**
+   * The login to start the app server in: the one a thread being picked up started in, or else the one in use. A
+   * thread whose login was removed since can't be picked up in another (see accountPerConversation), so it starts
+   * over in the one in use, and says so.
+   * @returns {import('../contract.js').Account}
+   */
+  #login() {
+    const own = { id: '', dir: '', name: '' };
+    const { logins } = this;
+    if (!logins) return own;
+    if (this.contact.sessionId) {
+      // A list of logins that can't be looked up by id has only the one in use.
+      const started = logins.of ? logins.of(this.contact.login ?? '') : logins.current();
+      if (started) return started;
+      const now = logins.current();
+      this.contact.sessionId = null;
+      this.emit({ type: 'session-reset' });
+      this.emit({
+        type: 'notice',
+        text: `The Codex account this conversation was in is gone, so Codex started a fresh one in ${now.name}.`,
+      });
+      return now;
+    }
+    return logins.current();
   }
 
   #policy() {
@@ -590,7 +628,11 @@ export class CodexSession extends BaseSession {
     const unavailable = ['internalServerError', 'serverOverloaded'].includes(info) || (status >= 500 && status <= 599);
     // A connection that never got an HTTP answer: this computer couldn't reach OpenAI (see ../offline.js).
     const offline = Boolean(connection) && status == null;
-    const message = [turn.error?.message, signedOut && descriptor.loginHint].filter(Boolean).join('\n');
+    // A login added in the app is signed in again there, not in a terminal.
+    const hint = this.account.id
+      ? `Sign in to ${this.account.name} again in Settings > Accounts.`
+      : descriptor.loginHint;
+    const message = [turn.error?.message, signedOut && hint].filter(Boolean).join('\n');
     this.emit({
       type: 'result',
       isError,
@@ -619,7 +661,7 @@ export class CodexSession extends BaseSession {
   /** @param {import('./usage.js').RateLimitSnapshot[]} snapshots  what Codex says of some of the plan's limits */
   #limitsHeard(snapshots) {
     this.rateLimits = mergeLimits(this.rateLimits, snapshots);
-    this.emit({ type: 'limits', limits: toLimits(this.rateLimits) });
+    this.emit({ type: 'limits', limits: toLimits(this.rateLimits), ...(this.logins && { account: this.account.id }) });
   }
 
   /**
@@ -634,16 +676,13 @@ export class CodexSession extends BaseSession {
     if (this.state === 'connecting' && !this.starting) this.setState('idle');
     const { rpc } = this;
     // A Codex too old to be asked, or a login without a plan (an API key), says nothing of the limits.
-    const [read, { account } = {}] = await Promise.all([
-      rpc.request('account/rateLimits/read', { excludeResetCreditDetails: true }).catch(() => null),
-      rpc.request('account/read', { refreshToken: false }).catch(() => ({})),
-    ]);
+    const [read, said] = await Promise.all([readLimits(rpc), readAccount(rpc).catch(() => ({}))]);
     // What it answered is all of them. Where it couldn't be asked, the status bar stays as it was.
     if (read) {
-      this.rateLimits = new Map();
-      const byId = read.rateLimitsByLimitId;
-      this.#limitsHeard(byId ? Object.entries(byId).map(([limitId, one]) => ({ ...one, limitId })) : [read.rateLimits]);
+      this.rateLimits = snapshotsOf(read);
+      this.#limitsHeard([]);
     }
+    const { account } = said;
     if (this.fill) this.emit({ type: 'context', ...this.fill });
     const extra = extraOf(this.rateLimits);
     return {
@@ -651,7 +690,7 @@ export class CodexSession extends BaseSession {
       plan: account?.planType || planOf(this.rateLimits),
       limits: toLimits(this.rateLimits),
       ...(extra && { extra }),
-      ...(account?.email && { account: account.email }),
+      ...(account?.email && { account: accountName(toStatus(said)) }),
     };
   }
 

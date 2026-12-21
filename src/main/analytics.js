@@ -627,6 +627,8 @@ export const COUNTED = Object.freeze({
   [REQUESTS.onboardingOpen]: { event: 'getting started opened' },
   [REQUESTS.onboardingSignIn]: { event: 'signed in', about: signedIn },
   [REQUESTS.accountsAdd]: { event: 'account added', about: signedIn },
+  // Sign in... on an added account that was signed out: which service, once it went through.
+  [REQUESTS.accountsSignInAgain]: { event: 'account signed in again', about: signedIn },
   [REQUESTS.accountsUse]: { event: 'account switched', about: accountsOf },
   [REQUESTS.accountsRemove]: { event: 'account removed', about: accountsOf },
   [REQUESTS.accountsProactive]: { event: 'proactive switching toggled', about: switchToggled },

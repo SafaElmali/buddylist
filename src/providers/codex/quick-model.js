@@ -50,6 +50,7 @@ async function quickModel(rpc, fallback) {
  * @param {object} [opts]
  * @param {string} [opts.command]
  * @param {string} [opts.model]  the conversation's model, asked when the account has no small one
+ * @param {Record<string, string>} [opts.env]  on top of the app's own: the account in use
  * @param {typeof connectAppServer} [opts.connect] replaceable in tests
  * @param {number} [opts.patienceMs]
  * @returns {Promise<string>}
@@ -57,13 +58,14 @@ async function quickModel(rpc, fallback) {
 export async function askQuickModel(
   prompt,
   instructions,
-  { command = 'codex', model: fallback, connect = connectAppServer, patienceMs = PATIENCE_MS } = {}
+  { command = 'codex', model: fallback, env, connect = connectAppServer, patienceMs = PATIENCE_MS } = {}
 ) {
   let threadId;
   let answer = '';
   const completed = Promise.withResolvers();
   const rpc = connect({
     command,
+    env,
     config: CONFIG,
     onNotification: (method, params) => {
       if (!threadId || params?.threadId !== threadId) return;

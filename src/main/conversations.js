@@ -1785,6 +1785,7 @@ export class Conversations {
       effort: next.effort ?? null,
       permissionMode: entry.permissionMode,
       sessionId: entry.sessionId ?? null,
+      login: entry.login,
       outputStyle: next.outputStyle ?? null,
       fastMode: next.fastMode,
       avatar: next.avatar,
@@ -1980,6 +1981,7 @@ export class Conversations {
             cwd: host.cwd,
             permissionMode: readOnlyMode ?? entry.permissionMode,
             sessionId: entry.sessionId,
+            ...(entry.login != null && { login: entry.login }),
             ...(guest.effort && { effort: guest.effort }),
             ...(guest.outputStyle && { outputStyle: guest.outputStyle }),
             ...(typeof guest.fastMode === 'boolean' && { fastMode: guest.fastMode }),
@@ -3747,20 +3749,30 @@ export class Conversations {
     if (!host || host.archived || !who?.provider.usage) return null;
     const usage = await this.#session(contactId, participantId)?.usage();
     if (!usage) return null;
-    // One a fallback keeps in another login than the one in use says so: its limits are that login's.
+    // One in another login than the one in use says so: its limits are that login's. A fallback keeps it there, or
+    // its conversation stays in the login it started in.
     const contact = this.store.getContact(participantId);
     const pinned = contact && this.#loginOf(contactId, contact) !== this.loginOf(contact.provider);
     return pinned ? { ...usage, pinned: true } : usage;
   }
 
   /**
-   * The id of the login a participant's session answers in: the one a fallback pinned it to, or else the one in use.
-   * A running session goes by what it was started with. '' for the user's own.
+   * The id of the login a participant's session answers in: the one a fallback pinned it to, the one its conversation
+   * started in where conversations stay in theirs (see accountPerConversation), or else the one in use. A running
+   * session goes by what it was started with. '' for the user's own.
    * @param {string} hostId
    * @param {Contact} contact
    */
   #loginOf(hostId, contact) {
-    const { fallbackManaged, accountId } = this.#sessions.get(hostId)?.get(contact.id)?.contact ?? contact;
+    const live = this.#sessions.get(hostId)?.get(contact.id)?.contact;
+    // One that stays in the login it started in does, a fallback's too: it is pinned to none. Until it has started, it
+    // is in the one in use, where it starts.
+    if (this.providers.descriptor?.(contact.provider)?.accountPerConversation) {
+      const host = this.store.getContact(hostId);
+      const entry = live ?? (contact.id === hostId ? host : host?.guests?.find((guest) => guest.id === contact.id));
+      return entry?.sessionId ? (entry.login ?? '') : this.loginOf(contact.provider);
+    }
+    const { fallbackManaged, accountId } = live ?? contact;
     return fallbackManaged && accountId !== undefined ? accountId : this.loginOf(contact.provider);
   }
 
@@ -3790,6 +3802,35 @@ export class Conversations {
         if (!provider || guest.provider === provider) {
           this.chats.send(contact.id, { type: 'limits', speaker: guest.id, ...this.#limitsOf(contact.id, guest) });
         }
+      }
+    }
+  }
+
+  /**
+   * One of a provider's logins was removed. A conversation that stays in the login it started in (see
+   * accountPerConversation) and was in that one goes on in `sameAs`, the same login listed above it, where there is
+   * one: its session can be picked up there. Without one it starts over in the one in use with its next message (see
+   * #login in the Codex session). A session running in it stops now, as its login is signed out.
+   * @param {string} provider
+   * @param {string} accountId
+   * @param {string} [sameAs]
+   */
+  loginGone(provider, accountId, sameAs) {
+    if (!this.providers.descriptor?.(provider)?.accountPerConversation) return;
+    const ofIt = (entry, id) => entry.login === accountId && this.store.getContact(id)?.provider === provider;
+    // First, while a host's session still says it is in that login.
+    for (const sessions of this.#sessions.values()) {
+      for (const [speakerId, session] of sessions) {
+        if (!ofIt(session.contact ?? {}, speakerId)) continue;
+        session.close();
+        sessions.delete(speakerId);
+      }
+    }
+    if (sameAs === undefined) return;
+    for (const host of this.store.contacts) {
+      if (ofIt(host, host.id)) this.store.updateContact(host.id, { login: sameAs });
+      for (const guest of host.guests || []) {
+        if (ofIt(guest, guest.id)) this.store.updateGuest(host.id, guest.id, { login: sameAs });
       }
     }
   }
@@ -4003,7 +4044,8 @@ export class Conversations {
     // Gone while it was being copied.
     if (this.store.getContact(contactId) !== contact) return false;
     if (!held) this.history.deleteArchived(contactId, conversationId);
-    this.#takeUp(contact, { entries: past.entries, sessionId, guests: past.guests });
+    // A copy of one held outside the app is made in the terminal login, where Codex keeps those.
+    this.#takeUp(contact, { entries: past.entries, sessionId, login: held ? '' : past.login, guests: past.guests });
     return true;
   }
 
@@ -4012,14 +4054,16 @@ export class Conversations {
    * before ends, and it moves to the archive with them, for it to be picked up again. The guests
    * stay invited: each goes on with the session it had in `next`, or starts over.
    * @param {Contact} contact
-   * @param {{ entries: HistoryEntry[], sessionId?: string | null, guests?: import('./storage/archive.js').SessionOf[] }} next
+   * @param {{ entries: HistoryEntry[], sessionId?: string | null, login?: string, guests?: import('./storage/archive.js').SessionOf[] }} next
+   *   `login`: the one `sessionId` is in (see SessionContact)
    */
-  #takeUp(contact, { entries, sessionId = null, guests = [] }) {
+  #takeUp(contact, { entries, sessionId = null, login, guests = [] }) {
     this.end(contact.id);
     this.history.archive(contact.id, {
       provider: contact.provider,
       cwd: contact.cwd,
       sessionId: contact.sessionId,
+      login: contact.login,
       guests: contact.guests?.map((guest) => {
         const who = this.store.getContact(guest.id);
         return { ...guest, ...(who?.manages && { provider: who.provider }) };
@@ -4027,12 +4071,19 @@ export class Conversations {
     });
     if (entries.length) this.history.begin(contact.id, entries);
     // A message it was given to start with was for the conversation that ends here.
-    this.store.updateContact(contact.id, { sessionId, ...(contact.draft && { draft: null }) });
+    this.store.updateContact(contact.id, {
+      sessionId,
+      login,
+      ...(contact.draft && { draft: null }),
+    });
     for (const guest of contact.guests || []) {
       const saved = guests.find((g) => g.id === guest.id);
       const who = this.store.getContact(guest.id);
       const sameProvider = !who?.manages || (saved?.provider || 'claude') === who.provider;
-      this.store.updateGuest(contact.id, guest.id, { sessionId: (sameProvider && saved?.sessionId) || null });
+      this.store.updateGuest(contact.id, guest.id, {
+        sessionId: (sameProvider && saved?.sessionId) || null,
+        login: sameProvider ? saved?.login : undefined,
+      });
     }
     this.onHistoryChanged(contact.id);
     this.onContactsChanged();
@@ -5432,7 +5483,8 @@ export class Conversations {
         break;
       }
       case 'ready': {
-        const patch = { sessionId: event.sessionId, permissionMode: event.permissionMode };
+        // With the login it started in, which it is picked up in again (see accountPerConversation).
+        const patch = { sessionId: event.sessionId, login: event.login, permissionMode: event.permissionMode };
         // Slash commands go to the host alone, and the Output style menu is the host's:
         // what its own session offers is what the window is told.
         if (who === host) {

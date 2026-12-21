@@ -403,6 +403,8 @@ const NOT_COUNTED = {
   // that saves nothing, the welcome wizard looking at what is installed.
   steps: [
     REQUESTS.accountsCancelAdd,
+    // Opening the sign-in page again is a step of adding an account, which is counted.
+    REQUESTS.accountsReopenSignIn,
     REQUESTS.contactCancelAdd,
     REQUESTS.remoteCancelPair,
     REQUESTS.onboardingSetup,

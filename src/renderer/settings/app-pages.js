@@ -463,7 +463,7 @@ const CONTENT = {
     render: agents,
   },
   accounts: {
-    lead: 'The accounts your contacts answer in, their usage limits and reset times. Choose an account or let buddylist switch before a new turn.',
+    lead: 'The accounts your contacts answer in, and how much of each plan is used.',
     render: accountsPage,
   },
   environment: {

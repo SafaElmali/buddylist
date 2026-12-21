@@ -124,14 +124,27 @@ function extraSection(extra, reached, details, now) {
   </div>`;
 }
 
-/** @param {Usage} usage @param {number} now @param {boolean} details @param {string} who  the agent's name */
-function limitsSection({ plan, limits, extra, account, pinned }, now, details, who) {
+/**
+ * @param {Usage} usage @param {number} now @param {boolean} details @param {string} who  the agent's name
+ * @param {boolean} stays  its provider's conversations stay in the login they started in (see accountPerConversation)
+ */
+function limitsSection({ plan, limits, extra, account, pinned }, now, details, who, stays) {
   const whose = account
     ? html`<div class="usage-account" title="The account these limits are of">${account}</div>`
     : '';
   return html`<div class="usage-head"><span class="usage-title">${limitsTitle(plan)}</span></div>
     ${whose}
-    ${pinned ? html`<div class="usage-note usage-pinned">A fallback keeps ${who} in this account, not the one in use.</div>` : ''}
+    ${
+      pinned
+        ? html`<div class="usage-note usage-pinned">
+            ${
+              stays
+                ? 'This conversation stays in the account it started in.'
+                : `A fallback keeps ${who} in this account, not the one in use.`
+            }
+          </div>`
+        : ''
+    }
     ${
       !limits.length
         ? html`<div class="usage-note">
@@ -346,8 +359,12 @@ export class ContextMeter {
           <button class="btn usage-details" type="button" disabled>See detailed breakdown</button>
           ${
             selected.provider?.accounts
-              ? html`<button class="btn usage-switch" type="button">Switch account...</button>
-                  <button class="btn usage-account-settings" type="button">Account settings</button>`
+              ? html`${
+                    // A conversation that stays in its account has none to switch to.
+                    selected.provider.accountPerConversation
+                      ? ''
+                      : html`<button class="btn usage-switch" type="button">Switch account...</button>`
+                  } <button class="btn usage-account-settings" type="button">Account settings</button>`
               : ''
           }
         </div>
@@ -437,7 +454,10 @@ export class ContextMeter {
     const current = this.#ctx.participants.find((who) => who.id === selected.id);
     current.context = usage.context.size ? { used: usage.context.used, size: usage.context.size } : null;
     this.paint();
-    limits.replaceChildren(...el(html`<div>${limitsSection(usage, Date.now(), this.#details, who)}</div>`).childNodes);
+    const stays = Boolean(selected.provider?.accountPerConversation);
+    limits.replaceChildren(
+      ...el(html`<div>${limitsSection(usage, Date.now(), this.#details, who, stays)}</div>`).childNodes
+    );
     showSuggestion(usage.limits);
     // Nothing to break down in a window that isn't known, unless there is more to say of usage credits.
     details.disabled = !usage.context.size && !limits.querySelector('.usage-extra-more');

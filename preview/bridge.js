@@ -122,6 +122,8 @@ window.messenger = {
     proactive: invoke('accounts:proactive'),
     add: invoke('accounts:add'),
     cancelAdd: invoke('accounts:cancel-add'),
+    signInAgain: invoke('accounts:sign-in-again'),
+    reopenSignIn: invoke('accounts:reopen-sign-in'),
     use: invoke('accounts:use'),
     remove: invoke('accounts:remove'),
     switchOnLimit: invoke('accounts:switch-on-limit'),

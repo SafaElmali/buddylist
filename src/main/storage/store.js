@@ -30,6 +30,8 @@ const VERSION = 7;
  * @property {string | null} [effort]  the effort level it answers with; its model's own if unset
  * @property {string} permissionMode
  * @property {string | null} sessionId  provider session to resume
+ * @property {string | null} [login]  the login `sessionId` was started in, by id, for a provider whose conversations
+ *   stay in theirs ('' for the terminal login; see accountPerConversation). Unset for one that started in no other
  * @property {string | null} [draft]  a first message written for it, waiting in its message box until something is sent
  * @property {string | null} [placeholderBranch]  the name made up for the branch of its worktree, such as "shop-2",
  *   while that is still to be named after the first thing it is asked to do
@@ -92,6 +94,7 @@ const VERSION = 7;
  * @property {string} id               the invited contact
  * @property {string} permissionMode   its mode in this conversation; the contact's own is left alone
  * @property {string | null} sessionId   its provider session in this conversation
+ * @property {string | null} [login]     the login that session was started in, as a contact's `login`
  * @property {true} [paused]           sits out this conversation: it answers only when you mention it
  */
 
@@ -354,6 +357,16 @@ function withoutGuest(host, guestId) {
   // Who answers first is only worth keeping while there are others to answer before or after.
   host.answerOrder = host.guests && host.answerOrder?.filter((id) => id !== guestId);
   if (!host.answerOrder) delete host.answerOrder;
+}
+
+/**
+ * A session's login goes with it: a patch that gives a contact or guest another session and no login says it has none
+ * (see `login` on Contact). None is kept as nothing.
+ * @param {{ login?: string | null }} entry
+ * @param {object} patch
+ */
+function tidyLogin(entry, patch) {
+  if (('sessionId' in patch && !('login' in patch)) || entry.login == null) delete entry.login;
 }
 
 export class Store {
@@ -653,6 +666,7 @@ export class Store {
     if (!contact) return null;
     Object.assign(contact, patch);
     tidyFlags(contact);
+    tidyLogin(contact, patch);
     this.save();
     return contact;
   }
@@ -699,6 +713,7 @@ export class Store {
     if (!guest) return null;
     Object.assign(guest, patch);
     tidyFlags(guest, GUEST_FLAGS);
+    tidyLogin(guest, patch);
     this.save();
     return guest;
   }

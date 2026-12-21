@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { exists, linkShared } from '../linked-folder.js';
 import { spawnable } from '../spawnable.js';
 import { cliSignIn } from '../setup.js';
 import { planOf, toExtra, toLimits } from './usage.js';
@@ -95,16 +96,6 @@ export function sessionLogins(logins, { fallbackManaged, accountId }) {
   return inUse && { ...inUse, next: () => null, automatic: () => false };
 }
 
-/** Whether something is there, a link whose target is gone too. */
-function exists(file) {
-  try {
-    fs.lstatSync(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** When anything in a file or folder was last changed. @param {string} file @returns {number} */
 function lastChanged(file) {
   const stat = fs.statSync(file);
@@ -161,18 +152,7 @@ export function shareConfig(dir, { own = ownConfig(), platform = process.platfor
   fs.mkdirSync(dir, { recursive: true });
   // Only where the user has a folder of their own at all.
   for (const name of fs.existsSync(own.dir) ? MERGED : []) mergeInto(path.join(dir, name), path.join(own.dir, name));
-  for (const name of SHARED) {
-    const target = path.join(own.dir, name);
-    const link = path.join(dir, name);
-    if (!fs.existsSync(target) || exists(link)) continue;
-    const isFolder = fs.statSync(target).isDirectory();
-    try {
-      // On Windows a folder can be joined without the rights a link needs.
-      fs.symlinkSync(target, link, isFolder ? (platform === 'win32' ? 'junction' : 'dir') : 'file');
-    } catch {
-      // A file Windows won't link without those rights: the account goes without it.
-    }
-  }
+  linkShared(dir, own.dir, SHARED, platform);
   const settings = path.join(dir, '.claude.json');
   if (exists(settings)) return;
   let servers;

@@ -50,6 +50,7 @@ export const OWN_LOGIN = 'Terminal login';
  * @property {boolean} [signedIn]  how it stands, where that was asked
  * @property {string} [sameAs]  an added one that is the same login as a row above it: that row's id, '' for the
  *   user's own. Its limits are that row's, so it is no other account to switch to
+ * @property {string} [command]  an added one's: what runs its provider's CLI in it in a terminal
  */
 
 /** @type {AccountSettings} */
@@ -69,6 +70,8 @@ function details({ email = '', orgId, orgName, plan } = {}) {
 function sameLogin(a, b) {
   if (!a.email || a.email.trim().toLowerCase() !== b.email?.trim().toLowerCase()) return false;
   if (a.orgId || b.orgId) return Boolean(a.orgId && b.orgId && a.orgId === b.orgId);
+  // Codex names the workspace of a login, with no id for it.
+  if (a.orgName !== b.orgName) return false;
   // Older CLIs may only say the plan. Missing organization data must not override a known ID.
   if (a.plan && b.plan) return a.plan === b.plan;
   return true;
@@ -81,6 +84,8 @@ export class Accounts {
   #signedOut = new Map();
   /** @type {Map<string, AbortController>} provider id -> calls off the sign-in of an account being added */
   #adding = new Map();
+  /** @type {Map<string, string>} provider id -> the page that sign-in waits on, where the app opened it */
+  #pages = new Map();
   #sessions = new Map();
   #turns = new Map();
   #pending = new Set();
@@ -103,8 +108,22 @@ export class Accounts {
    * @param {(id: string) => void} [deps.onLimits]  what a provider's login has used of its plan's limits was asked
    *   anew, and kept (see Store.limitsOf)
    * @param {() => number} [deps.now] clock, replaceable for freshness and cooldown tests
+   * @param {(url: string) => void} [deps.open]  opens a page to sign in on in the browser, for a provider whose CLI
+   *   doesn't open it itself
+   * @param {(id: string, accountId: string, sameAs?: string) => void} [deps.onLoginGone]  one of a provider's added
+   *   logins was removed. `sameAs`: the row of the same login it was a copy of, where it was one
    */
-  constructor({ store, ops, root, onChange = () => {}, onSwitch = () => {}, onLimits = () => {}, now = Date.now }) {
+  constructor({
+    store,
+    ops,
+    root,
+    onChange = () => {},
+    onSwitch = () => {},
+    onLimits = () => {},
+    now = Date.now,
+    open = () => {},
+    onLoginGone = () => {},
+  }) {
     this.store = store;
     this.ops = ops;
     this.root = root;
@@ -112,6 +131,8 @@ export class Accounts {
     this.onSwitch = onSwitch;
     this.onLimits = onLimits;
     this.now = now;
+    this.open = open;
+    this.onLoginGone = onLoginGone;
     this.quota = new AccountQuotaCache({
       now,
       read: async (id, accountId) => {
@@ -246,6 +267,7 @@ export class Accounts {
       },
       proactive: () => this.#settings(id).proactive === true,
       beforeTurn: (session, dispatch, valid) => this.#beforeTurn(id, session, dispatch, valid),
+      of: (accountId) => this.#all(id).find((account) => account.id === accountId) ?? null,
       next: (tried) => {
         // The ones after the one in use come first, then round from the top.
         const all = this.#all(id);
@@ -415,8 +437,10 @@ export class Accounts {
    */
   async start(id) {
     const ops = this.ops(id);
-    if (!ops) return;
-    for (const { id: accountId } of this.#settings(id).added) ops.prepare(this.#dir(id, accountId));
+    const { added } = this.#settings(id);
+    // With none added, nothing needs the user's own yet: the list asks it once it is shown.
+    if (!ops || !added.length) return;
+    for (const { id: accountId } of added) ops.prepare(this.#dir(id, accountId));
     this.#own.set(id, await ops.status(''));
   }
 
@@ -490,9 +514,14 @@ export class Accounts {
     });
     this.#signedOut.set(id, signedOut);
     if (JSON.stringify(added) !== JSON.stringify(this.#settings(id).added)) this.#save(id, { added });
+    const command = this.ops(id)?.command;
     const rows = [
       { id: '', ...details(this.#own.get(id)), own: true },
-      ...this.#settings(id).added.map((account) => ({ ...account, own: false })),
+      ...this.#settings(id).added.map((account) => ({
+        ...account,
+        own: false,
+        ...(command && { command: command(this.#dir(id, account.id)) }),
+      })),
     ];
     const firsts = [];
     const accounts = rows.map((row) => {
@@ -549,25 +578,15 @@ export class Accounts {
   async add(id, way) {
     const ops = this.ops(id);
     if (!ops) return { ok: false, message: 'This service has one login.' };
-    // Asked twice, the first is called off: two would wait for the same browser.
-    this.cancelAdd(id);
-    const stop = new AbortController();
-    this.#adding.set(id, stop);
+    const stop = this.#startSignIn(id);
     const accountId = crypto.randomUUID();
     const dir = this.#dir(id, accountId);
     const forget = () => fs.rmSync(dir, { recursive: true, force: true });
     try {
-      // Before it signs in, so that what it writes there goes with what it shares.
-      ops.prepare(dir);
-      const signedIn = await ops.signIn(dir, { way, signal: stop.signal });
-      if (!signedIn.ok) {
+      const { status, ...signedIn } = await this.#signInChecked(id, dir, way, stop);
+      if (!status) {
         forget();
         return signedIn;
-      }
-      const status = await ops.status(dir);
-      if (!status.signedIn) {
-        forget();
-        return { ok: false, message: 'Could not verify this sign-in. Try adding the account again.' };
       }
       // Refresh the terminal login and older saved accounts before comparing organization identities.
       const known = await this.list(id, { check: true });
@@ -590,13 +609,102 @@ export class Accounts {
       forget();
       return { ok: false, message: err?.message || String(err) };
     } finally {
-      if (this.#adding.get(id) === stop) this.#adding.delete(id);
+      this.#endSignIn(id, stop);
     }
+  }
+
+  /**
+   * Signs an added account that is signed out in again, in its own folder, through the browser. The login signed in
+   * there has to be that account's: another is signed out again. It waits as long as the user takes, and never rejects.
+   * @param {string} id
+   * @param {string} accountId
+   * @param {string} way
+   * @returns {Promise<import('../providers/setup.js').SignInResult>}
+   */
+  async signInAgain(id, accountId, way) {
+    const ops = this.ops(id);
+    const account = this.#settings(id).added.find((one) => one.id === accountId);
+    if (!ops || !account) return { ok: false, message: 'That account is gone.' };
+    const stop = this.#startSignIn(id);
+    const dir = this.#dir(id, accountId);
+    try {
+      const { status, ...signedIn } = await this.#signInChecked(id, dir, way, stop);
+      if (!status) return signedIn;
+      // Its plan may have changed since: the address and organization say whose it is.
+      if (!sameLogin(status, { ...account, plan: undefined })) {
+        await ops.signOut(dir);
+        return {
+          ok: false,
+          message: `That was ${accountName(status)}. Sign in as ${accountName({ ...account, own: false })}, or add the other with Add account....`,
+        };
+      }
+      this.#signedOut.get(id)?.delete(accountId);
+      this.quota.invalidate(id, accountId);
+      this.#save(id, {
+        added: this.#settings(id).added.map((one) =>
+          one.id === accountId ? { id: accountId, ...details(status) } : one
+        ),
+      });
+      return { ok: true, message: '' };
+    } catch (err) {
+      return { ok: false, message: err?.message || String(err) };
+    } finally {
+      this.#endSignIn(id, stop);
+    }
+  }
+
+  /** One sign-in at a time per provider: asked twice, the first is called off, as two would wait for one browser. */
+  #startSignIn(id) {
+    this.cancelAdd(id);
+    const stop = new AbortController();
+    this.#adding.set(id, stop);
+    return stop;
+  }
+
+  #endSignIn(id, stop) {
+    if (this.#adding.get(id) !== stop) return;
+    this.#adding.delete(id);
+    this.#pages.delete(id);
+  }
+
+  /**
+   * The provider's sign-in in a folder, opening the page it waits on where its CLI doesn't open it itself, then who it
+   * says is signed in there. `status` only where it went through and that is confirmed.
+   * @returns {Promise<import('../providers/setup.js').SignInResult & { status?: import('../providers/contract.js').AccountStatus }>}
+   */
+  async #signInChecked(id, dir, way, stop) {
+    const ops = this.ops(id);
+    // Before it signs in, so that what it writes there goes with what it shares.
+    ops.prepare(dir);
+    const signedIn = await ops.signIn(dir, {
+      way,
+      signal: stop.signal,
+      open: (url) => {
+        if (this.#adding.get(id) !== stop) return;
+        this.#pages.set(id, url);
+        this.open(url);
+      },
+    });
+    if (!signedIn.ok) return signedIn;
+    const status = await ops.status(dir);
+    if (!status.signedIn) return { ok: false, message: 'Could not verify this sign-in. Try again.' };
+    return { ...signedIn, status };
   }
 
   /** @param {string} id  a provider's. Nothing happens when no account is being added */
   cancelAdd(id) {
     this.#adding.get(id)?.abort();
+  }
+
+  /**
+   * Opens the page an account being added waits on again, as when its tab was closed.
+   * @param {string} id
+   * @returns {boolean}  whether there was one
+   */
+  reopenSignIn(id) {
+    const url = this.#pages.get(id);
+    if (url) this.open(url);
+    return Boolean(url);
   }
 
   /**
@@ -662,10 +770,13 @@ export class Accounts {
       return;
     }
     if (!this.#settings(id).added.some((account) => account.id === accountId)) return;
+    const sameAs = this.#twins(id).get(accountId);
     const dir = this.#dir(id, accountId);
-    await this.ops(id)?.signOut(dir);
-    // Its links go, and never what they lead to.
-    fs.rmSync(dir, { recursive: true, force: true });
+    const ops = this.ops(id);
+    await ops?.signOut(dir);
+    // Its links go, and never what they lead to. A provider may keep some (see AccountOps.forget).
+    if (ops?.forget) ops.forget(dir);
+    else fs.rmSync(dir, { recursive: true, force: true });
     // And how much of its plan it had used.
     this.store.setLimits(id, accountId, null);
     // Signing out took a moment: another account may have been removed or put in use meanwhile.
@@ -680,6 +791,7 @@ export class Accounts {
       ...(useCredits?.includes(accountId) && { useCredits: useCredits.filter((one) => one !== accountId) }),
     });
     this.#switched(id, before);
+    this.onLoginGone(id, accountId, sameAs);
   }
 
   /**

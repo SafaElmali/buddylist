@@ -1618,7 +1618,8 @@ test('asked how full it is, Codex opens the thread without a turn, and says its 
     context: { used: 41_000, size: 258_400, parts: [{ name: 'Used', tokens: 41_000, kind: 'used' }] },
     plan: 'pro',
     limits: [{ kind: 'weekly', percent: 19, resetsAt: 1_793_091_958_000 }],
-    account: 'me@example.com',
+    // Named as Claude's are, with its plan.
+    account: 'me@example.com (Pro)',
   });
   assert.deepEqual(server.params('account/rateLimits/read'), [{ excludeResetCreditDetails: true }]);
   assert.equal(server.params('turn/start').length, 0);
@@ -2932,4 +2933,102 @@ test('a Codex that is gone is not started again: the app server it started still
   await tick();
   assert.equal(server.connections, 1);
   assert.equal(server.params('turn/start').length, 2);
+});
+
+// ---- the login a conversation is in ------------------------------------------------------------------------------
+
+/** The Codex logins the app keeps: the user's own and an added one, with `inUse` in use. */
+function logins(inUse = 'work', { gone = [] } = {}) {
+  const all = [
+    { id: '', dir: '', name: 'fake@example.com (Pro)' },
+    { id: 'work', dir: '/data/accounts/codex/work', name: 'work@example.com (Fake org · Business)' },
+  ].filter((one) => !gone.includes(one.id));
+  return {
+    current: () => all.find((one) => one.id === inUse),
+    of: (id) => all.find((one) => one.id === id) ?? null,
+    next: () => null,
+    use: () => {},
+    automatic: () => false,
+  };
+}
+
+function startInLogin(accounts, contact = {}) {
+  const server = fakeServer({ ...USAGE_REPLIES });
+  const events = [];
+  const c = { cwd: '/tmp/project', model: '', permissionMode: 'ask', sessionId: null, ...contact };
+  const session = new CodexSession({
+    contact: c,
+    emit: (e) => events.push(e),
+    connect: server.connect,
+    logins: accounts,
+  });
+  return { server, session, contact: c, of: (type) => events.filter((e) => e.type === type) };
+}
+
+test('a new Codex conversation starts in the account in use, in its home, and says which it is', async () => {
+  const { server, session, contact, of } = startInLogin(logins('work'));
+  session.send({ text: 'hi' });
+  await tick();
+  assert.equal(server.hooks.env.CODEX_HOME, '/data/accounts/codex/work');
+  assert.ok(server.hooks.env.CODEX_SQLITE_HOME, 'the conversations stay the user’s');
+  assert.equal(of('ready')[0].login, 'work');
+  assert.equal(contact.login, 'work');
+  // Its limits are that login's.
+  server.notify('account/rateLimits/updated', { rateLimits: weekly(40) });
+  assert.equal(of('limits').at(-1).account, 'work');
+});
+
+test('a Codex conversation picks up in the account it started in, whatever is in use now', async () => {
+  const { server, session, of } = startInLogin(logins('work'), { sessionId: 'th-old', login: '' });
+  session.send({ text: 'hi' });
+  await tick();
+  assert.equal(server.hooks.env.CODEX_HOME, undefined, 'the terminal login is Codex as it is');
+  assert.equal(server.params('thread/resume')[0].threadId, 'th-old');
+  assert.equal(of('ready')[0].login, '');
+  // One started before the login was kept was in the terminal login.
+  const before = startInLogin(logins('work'), { sessionId: 'th-older' });
+  before.session.send({ text: 'hi' });
+  await tick();
+  assert.equal(before.server.hooks.env.CODEX_HOME, undefined);
+});
+
+test('a Codex conversation whose account was removed starts over in the one in use, and says so', async () => {
+  const { server, session, contact, of } = startInLogin(logins('', { gone: ['work'] }), {
+    sessionId: 'th-old',
+    login: 'work',
+  });
+  session.send({ text: 'hi' });
+  await tick();
+  assert.equal(of('session-reset').length, 1);
+  assert.match(of('notice')[0].text, /account this conversation was in is gone.*fake@example\.com \(Pro\)/);
+  assert.equal(server.params('thread/resume').length, 0, 'its thread can’t be picked up in another account');
+  assert.equal(server.params('thread/start').length, 1);
+  assert.equal(contact.login, '');
+});
+
+test('the usage popover names a Codex login as Claude’s are, with its workspace and plan', async () => {
+  const replies = {
+    ...USAGE_REPLIES,
+    'account/read': () => ({
+      account: { type: 'chatgpt', email: 'work@example.com', planType: 'business', workspaceName: 'Fake org' },
+    }),
+  };
+  const server = fakeServer(replies);
+  const session = new CodexSession({
+    contact: { cwd: '/tmp/project', model: '', permissionMode: 'ask', sessionId: null },
+    emit: () => {},
+    connect: server.connect,
+    logins: logins('work'),
+  });
+  assert.equal((await session.usage()).account, 'work@example.com (Fake org · Business)');
+});
+
+test('signed out in an added account, Codex says to sign in again in Settings, not in a terminal', async () => {
+  const { server, session, of } = startInLogin(logins('work'));
+  session.send({ text: 'hi' });
+  await tick();
+  server.endTurn({ status: 'failed', error: { message: '401 Unauthorized', codexErrorInfo: 'unauthorized' } });
+  const result = of('result').at(-1);
+  assert.match(result.errorText, /Sign in to work@example\.com \(Fake org · Business\) again in Settings > Accounts\./);
+  assert.doesNotMatch(result.errorText, /codex login/);
 });

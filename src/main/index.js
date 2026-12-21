@@ -213,6 +213,10 @@ function startApp(errorReports, electronUpdater) {
     onSwitch: (id) => conversations.accountSwitched(id),
     // What the one put in use said of its limits just now, in place of what it said last.
     onLimits: (id) => conversations.tellLimits(id),
+    // Codex's sign-in page, which its CLI leaves to the app to open.
+    open: (url) => shell.openExternal(url),
+    // A Codex conversation in a login removed goes on in the same login listed above it, or starts over.
+    onLoginGone: (id, accountId, sameAs) => conversations.loginGone(id, accountId, sameAs),
   });
   // Before any window is made: each is shown in this colour scheme, and theme.css goes by it.
   nativeTheme.themeSource = schemeOf(store.settings.theme);
@@ -457,8 +461,13 @@ function startApp(errorReports, electronUpdater) {
     branchOf,
     folders: { inRepository, state: folderState },
     forAgent: (cwd) => projects.forAgent(cwd),
+    // In the login its conversation is in, where its provider's stay in theirs (see accountPerConversation).
     suggestReplies: (contact, reply, opts) =>
-      providers.suggestReplies(contact.provider, reply, { ...opts, model: contact.model }),
+      providers.suggestReplies(contact.provider, reply, {
+        ...opts,
+        model: contact.model,
+        ...(contact.sessionId && { login: contact.login ?? '' }),
+      }),
     loginOf: (id) => accounts.loginOf(id),
     // Asked once a session starts or a round is over, which is after the managers are there.
     managing: {

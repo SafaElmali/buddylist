@@ -1,7 +1,6 @@
 // The models Codex offers, as `codex app-server` lists them: what the model
 // picker of the `codex` terminal app shows.
-import { within } from '../within.js';
-import { CLIENT_INFO, connectAppServer } from './rpc.js';
+import { askAppServer, connectAppServer } from './rpc.js';
 
 const PATIENCE_MS = 20000;
 // The list comes a page at a time. No real one is this long: it only keeps a broken server from going on forever.
@@ -74,28 +73,15 @@ export async function readCodexModelCatalog(rpc) {
  * The app server is started, asked, and stopped again. No thread is started.
  * @param {object} opts
  * @param {string} opts.command  the Codex CLI
+ * @param {Record<string, string>} [opts.env]  on top of the app's own: the account in use, whose plan has its models
  * @param {typeof connectAppServer} [opts.connect]  replaceable in tests
  * @param {number} [opts.patienceMs]
  * @returns {Promise<import('../contract.js').ModelOption[]>}
  */
-export async function listCodexModels({ command, connect = connectAppServer, patienceMs = PATIENCE_MS }) {
+export async function listCodexModels({ command, env, connect = connectAppServer, patienceMs = PATIENCE_MS }) {
   // A server that stops fails the request that is waiting for it, with the reason.
-  const rpc = connect({
-    command,
-    onNotification: () => {},
-    onRequest: async () => {
-      throw new Error('Not supported.');
-    },
-    onClose: () => {},
-  });
-  const ask = async () => {
-    await rpc.request('initialize', { clientInfo: CLIENT_INFO, capabilities: null });
-    rpc.notify('initialized');
-    return (await readCodexModelCatalog(rpc)).models;
-  };
-  try {
-    return await within(ask(), patienceMs, 'Codex');
-  } finally {
-    rpc.close();
-  }
+  return askAppServer(
+    { command, env, config: [], connect, patienceMs },
+    async (rpc) => (await readCodexModelCatalog(rpc)).models
+  );
 }

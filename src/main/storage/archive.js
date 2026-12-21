@@ -38,11 +38,13 @@ const SNIPPET_LEAD = 20;
  * @property {string} [sessionId]  the contact's agent session in it, which Continue picks up again. Left out
  *   on one archived before the app kept it, and on one the agent had no session for
  * @property {SessionOf[]} [guests]  the sessions of the guests in it, the ones that had one
+ * @property {string} [login]  the login its session was in, for a provider whose conversations stay in theirs ('' for
+ *   the terminal login). Left out where it was in no other
  */
 
 /**
  * A guest's agent session in a conversation.
- * @typedef {{ id: string, sessionId: string, provider?: string }} SessionOf
+ * @typedef {{ id: string, sessionId: string, provider?: string, login?: string }} SessionOf
  */
 
 /**
@@ -69,11 +71,11 @@ const oneLine = (text) =>
 /**
  * The record to keep for a conversation that is over.
  * @param {HistoryEntry[]} entries
- * @param {{ id: string, contactId: string, cwd: string, provider?: string, sessionId?: string | null, guests?: { id: string, sessionId: string | null }[] }} about
- *   `sessionId` and `guests`: the agent sessions in it, for it to be picked up again
+ * @param {{ id: string, contactId: string, cwd: string, provider?: string, sessionId?: string | null, login?: string | null, guests?: { id: string, sessionId: string | null, login?: string | null }[] }} about
+ *   `sessionId` and `guests`: the agent sessions in it, for it to be picked up again, each in its `login`
  * @returns {ArchivedConversation | null}  null when nobody said anything, so there is nothing to keep
  */
-export function toArchive(entries, { id, contactId, cwd, provider, sessionId = null, guests = [] }) {
+export function toArchive(entries, { id, contactId, cwd, provider, sessionId = null, login = null, guests = [] }) {
   if (!entries.some(isMessage)) return null;
   const sessions = guests
     .filter((guest) => guest.sessionId)
@@ -81,6 +83,7 @@ export function toArchive(entries, { id, contactId, cwd, provider, sessionId = n
       id: guest.id,
       sessionId: guest.sessionId,
       ...(guest.provider && { provider: guest.provider }),
+      ...(typeof guest.login === 'string' && { login: guest.login }),
     }));
   return {
     version: VERSION,
@@ -92,6 +95,7 @@ export function toArchive(entries, { id, contactId, cwd, provider, sessionId = n
     endedAt: entries.at(-1).time,
     entries,
     ...(sessionId && { sessionId }),
+    ...(sessionId && typeof login === 'string' && { login }),
     ...(sessions.length && { guests: sessions }),
   };
 }
