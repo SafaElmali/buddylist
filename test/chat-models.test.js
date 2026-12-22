@@ -329,7 +329,7 @@ test('for a contact on its own the conversation says that it picks for itself', 
 
 // ---- fast mode ---------------------------------------------------------------------------------
 
-// Claude Code's list once it says which models have fast mode: Opus does, Sonnet and Haiku don't.
+// A list from Claude Code that says which models have fast mode: here Opus does, Sonnet and Haiku don't.
 const FAST = modelCatalog(claude, [{ ...OPUS, fast: true }, SONNET, HAIKU]);
 const fastOn = (fastModeStatus = null) => who({ model: 'opus', fastMode: true, fastModeStatus });
 
@@ -417,8 +417,9 @@ test('given no model, the badge goes by the one that default comes to', () => {
   assert.equal(fastModeBadge(who({ defaultModel: 'sonnet' }), FAST), null, 'once a session started on Sonnet');
 });
 
-test('before Claude Code is asked, its built-in Opus has fast mode', () => {
-  assert.notEqual(fastModeBadge(who({ model: 'opus' }), BUILT_IN), null);
+test('before Claude Code is asked, its built-in Fable has fast mode', () => {
+  assert.notEqual(fastModeBadge(who({ model: 'fable' }), BUILT_IN), null);
+  assert.equal(fastModeBadge(who({ model: 'opus' }), BUILT_IN), null);
   assert.equal(fastModeBadge(who({ model: 'sonnet' }), BUILT_IN), null);
 });
 

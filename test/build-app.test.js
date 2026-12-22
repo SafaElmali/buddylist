@@ -462,20 +462,20 @@ test('of the two packages the main process loads, only the files it never reads 
   const { build } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const leftOut = build.files.filter((entry) => typeof entry === 'string' && entry.startsWith('!'));
   assert.deepEqual(leftOut.slice(2), [
-    '!node_modules/@anthropic-ai/claude-agent-sdk/{bridge.mjs,browser-sdk.js,core*.mjs,extractFromBunfs.js}',
+    '!node_modules/@anthropic-ai/claude-agent-sdk/{bridge.mjs,browser-sdk.js,core*.mjs,extractFromBunfs.js,testing.mjs}',
     '!node_modules/zod/{src,v3}',
     '!node_modules/zod/**/*.d.cts',
   ]);
   const main = read('main/index.js');
 
   // The SDK is one script that names no other script of its package: the rest of them are its
-  // builds for a browser and for a bridge, and the pieces those two share.
+  // builds for a browser and for a bridge, the pieces those two share, and its helper for tests.
   const sdkDir = path.join(ROOT, 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
   const sdkPackage = JSON.parse(fs.readFileSync(path.join(sdkDir, 'package.json'), 'utf8'));
   assert.equal(sdkPackage.exports['.'].default, './sdk.mjs');
   const sdk = fs.readFileSync(path.join(sdkDir, 'sdk.mjs'), 'utf8');
   const otherScripts = fs.readdirSync(sdkDir).filter((name) => /\.m?js$/.test(name) && name !== 'sdk.mjs');
-  assert.ok(otherScripts.includes('bridge.mjs') && otherScripts.includes('browser-sdk.js'));
+  assert.ok(['bridge.mjs', 'browser-sdk.js', 'testing.mjs'].every((script) => otherScripts.includes(script)));
   for (const script of otherScripts) assert.ok(!sdk.includes(script), script);
   // And the main process asks for the package, never for one of those by its path.
   assert.doesNotMatch(main, /@anthropic-ai\/claude-agent-sdk\//);
