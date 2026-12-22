@@ -898,6 +898,15 @@ test('in the demo no provider’s CLI is started', async () => {
   assert.equal(asked, 0);
 });
 
+test('Claude’s built-in models are the ones Claude Code 2.1.355 lists, in its words, with fast mode on Fable', () => {
+  assert.deepEqual(claude.modelSuggestions.slice(1), [
+    { id: 'opus', label: 'Opus', hint: 'For complex work and everyday tasks' },
+    { id: 'fable', label: 'Fable', hint: 'For your toughest challenges', fast: true },
+    { id: 'sonnet', label: 'Sonnet', hint: 'Most efficient for simpler tasks' },
+    { id: 'haiku', label: 'Haiku', hint: 'Fastest for quick answers' },
+  ]);
+});
+
 test('Codex’s built-in models are the ones Codex 0.177.3 lists, by its ids and names, in its order', () => {
   assert.deepEqual(ids(codex.modelSuggestions).slice(1), [
     'gpt-6.3-astra',

@@ -2669,12 +2669,15 @@ test('fast mode can only be turned on for a model that has it, and turned off on
   assert.deepEqual(session.fastModes, [true, false]);
 });
 
-test('before a session says which models there are, Claude Code’s built-in Opus has fast mode', async () => {
+test('before a session says which models there are, Claude Code’s built-in Fable has fast mode', async () => {
   const app = setup();
   const { conversations, claude, store } = app;
   await conversations.setFastMode(claude.id, true);
   assert.equal(store.getContact(claude.id).fastMode, undefined, 'its default could be any model');
   store.updateContact(claude.id, { model: 'opus' });
+  await conversations.setFastMode(claude.id, true);
+  assert.equal(store.getContact(claude.id).fastMode, undefined, 'Opus has none');
+  store.updateContact(claude.id, { model: 'fable' });
   await conversations.setFastMode(claude.id, true);
   assert.equal(store.getContact(claude.id).fastMode, true);
 });

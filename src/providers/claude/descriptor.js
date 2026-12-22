@@ -53,13 +53,12 @@ export const descriptor = {
     { id: 'Learning', label: 'Learning' },
   ],
   // Claude Code's own names for the newest model of each kind, in its words. It
-  // says which version each is, and what else it has, when it is asked. Opus is
-  // the one with fast mode.
+  // says which version each is, and what else it has, when it is asked.
   modelSuggestions: [
     { id: '', label: 'Default', hint: 'From your Claude settings' },
-    { id: 'opus', label: 'Opus', hint: 'Best for everyday, complex tasks', fast: true },
-    { id: 'fable', label: 'Fable', hint: 'Most capable for your hardest and longest-running tasks' },
-    { id: 'sonnet', label: 'Sonnet', hint: 'Efficient for routine tasks' },
+    { id: 'opus', label: 'Opus', hint: 'For complex work and everyday tasks' },
+    { id: 'fable', label: 'Fable', hint: 'For your toughest challenges', fast: true },
+    { id: 'sonnet', label: 'Sonnet', hint: 'Most efficient for simpler tasks' },
     { id: 'haiku', label: 'Haiku', hint: 'Fastest for quick answers' },
   ],
   modelPlaceholder: 'Search, or type a model name',

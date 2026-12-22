@@ -11,6 +11,10 @@ its release is published. Write the notes first; `node scripts/release.js prepar
 version into package.json and package-lock.json in the release prep PR.
 -->
 
+## v0.7.18
+
+- **Claude Opus 5.6 and Sonnet 5.6 in the model list** — buddylist comes with a newer Claude Code, so **Opus** is now Opus 5.6, **Sonnet** is Sonnet 5.6 and **Fable** is Fable 5.2, in every model list and in **Add models...**. Claude Code offers fast mode on Fable now, not on Opus: a conversation on Opus with fast mode on answers at normal speed.
+
 ## v0.7.17 — 2026-12-21
 
 - **More than one Codex account, on a cleaner Accounts page** — **Settings > Accounts** now has a list for Codex beside Claude's. **Add account...** signs in another ChatGPT account or workspace through your browser, sharing your Codex settings, skills, `AGENTS.md` and conversations. **Use** puts it in use for new Codex conversations; one that has started stays in its account, as Codex can't move a conversation to another, and its status bar and **Session** tab say which. Every account is now one line with its plan, how much is used and **In use** or **Use**: the arrow unfolds its limits and credits, with **Stop at the plan limit** for Claude, and its **⋯** menu has **Remove...**, **Refresh usage** and the rest. A login added twice shows once, and Claude's switching options are two short switches.

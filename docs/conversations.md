@@ -172,7 +172,7 @@ Git's ignored files are left out. The list shows up to 30 matches and refreshes 
 - Until you choose a level, the badge only names the model: the model uses its own level. **Default**, first in the **Effort** menu, is checked meanwhile, naming the level it comes to where the service says, such as **Default (High)** for Claude or Codex. Where it can't say, the hint explains that it is the model's own. Choose it to give the level back to the model after you picked one.
 - Gemini, OpenCode, Hermes and Grok say which models they have once you have sent a message, and they are all listed. They have no effort levels.
 - **⚡ Fast mode** turns Claude's fast mode on and off: faster answers from the same model, at a higher price. While it is on, an amber bolt follows the model on the badge.
-  - It is there only for a model that has fast mode, which is Opus today. On another model the contact answers at its usual speed, and fast again once it is back on one that has it.
+  - It is there only for a model that has fast mode, which is Fable today. On another model the contact answers at its usual speed, and fast again once it is back on one that has it.
   - When something keeps fast mode from working, the bolt is faint, and pointing at the badge says why: a pause after a rate limit, usage credits that are off, a plan without it, or your organization having turned it off. Claude answers at its usual speed meanwhile.
   - Turning it on or off says so in the conversation: _Fast mode changed: On._
 - The app remembers all of them for the contact. Nothing is written to your Claude Code or Codex settings.
