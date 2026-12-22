@@ -11,9 +11,9 @@ its release is published. Write the notes first; `node scripts/release.js prepar
 version into package.json and package-lock.json in the release prep PR.
 -->
 
-## v0.7.18
+## v0.7.18 — 2026-12-22
 
-- **Claude Opus 5.6 and Sonnet 5.6 in the model list** — buddylist comes with a newer Claude Code, so **Opus** is now Opus 5.6, **Sonnet** is Sonnet 5.6 and **Fable** is Fable 5.2, in every model list and in **Add models...**. Claude Code offers fast mode on Fable now, not on Opus: a conversation on Opus with fast mode on answers at normal speed.
+- **Claude Opus 5.6 and Sonnet 5.6 in the model list** — buddylist comes with a newer Claude Code, so **Opus** is now Opus 5.6, **Sonnet** is Sonnet 5.6 and **Fable** is Fable 5.2. They show in **Add models...** and in every model list. Fast mode is on Fable now, not Opus: a conversation on Opus with fast mode on answers at its usual speed.
 
 ## v0.7.17 — 2026-12-21
 
